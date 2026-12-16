@@ -61,7 +61,7 @@ function mulberry32(a: number) {
   };
 }
 
-export function generateSimulatedBars(info: SymbolInfo, tfId: TimeframeId, count = 300): BarData[] {
+export function generateSimulatedBars(info: SymbolInfo, tfId: TimeframeId, count = 1000): BarData[] {
   const tf = TIMEFRAMES.find(t => t.id === tfId) || TIMEFRAMES[4];
   const rng = mulberry32(hashSeed(`${info.symbol}_${tf.id}`));
   const step = tf.seconds;
@@ -108,6 +108,43 @@ export function generateSimulatedBars(info: SymbolInfo, tfId: TimeframeId, count
   }));
 }
 
+function generateOlderSimulatedBars(
+  info: SymbolInfo,
+  tfId: TimeframeId,
+  oldestBar: BarData,
+  count = 500
+): BarData[] {
+  const tf = TIMEFRAMES.find(t => t.id === tfId) || TIMEFRAMES[4];
+  const step = tf.seconds;
+  const rng = mulberry32(hashSeed(`${info.symbol}_${tf.id}_${oldestBar.time}`));
+  const tfScale = Math.sqrt(Math.max(step / 3600, 0.05));
+  const sigma = info.volatility * Math.min(tfScale, 6);
+
+  const out: BarData[] = [];
+  let nextClose = oldestBar.open;
+  for (let i = 1; i <= count; i++) {
+    const shock = (rng() + rng() + rng() - 1.5) * sigma;
+    const close = nextClose;
+    const open = Math.max(close / (1 + shock), info.basePrice * 0.02);
+    const bodyMax = Math.max(open, close);
+    const bodyMin = Math.min(open, close);
+    const high = bodyMax * (1 + rng() * sigma * 0.55);
+    const low = Math.max(bodyMin * (1 - rng() * sigma * 0.55), info.basePrice * 0.01);
+    const baseVol = info.market === 'CRYPTO' ? 450 : info.market === 'KR' ? 180000 : 1200000;
+    const volume = Math.round(baseVol * (0.4 + rng() * 1.8));
+    out.push({
+      time: oldestBar.time - i * step,
+      open: Number(open.toFixed(info.decimals)),
+      high: Number(high.toFixed(info.decimals)),
+      low: Number(low.toFixed(info.decimals)),
+      close: Number(close.toFixed(info.decimals)),
+      volume,
+    });
+    nextClose = open;
+  }
+  return out.reverse();
+}
+
 // =========================================================================
 // BAR AGGREGATION (e.g. 1M -> 1Y, 1h -> 4h / 12h for Yahoo)
 // =========================================================================
@@ -149,16 +186,23 @@ function aggregateBarsBySeconds(bars: BarData[], bucketSeconds: number): BarData
 // =========================================================================
 // BINANCE PUBLIC REST + WEBSOCKET (CRYPTO)
 // =========================================================================
-async function fetchBinanceBars(symbol: string, tfId: TimeframeId): Promise<BarData[] | null> {
+async function fetchBinanceBars(
+  symbol: string,
+  tfId: TimeframeId,
+  endTimeMs?: number
+): Promise<BarData[] | null> {
   const tf = TIMEFRAMES.find(t => t.id === tfId);
   if (!tf) return null;
   const interval = tfId === '1Y' ? '1M' : tf.binance;
   if (!interval) return null;
 
-  const limit = tfId === '1Y' ? 180 : 350;
-  const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${limit}`;
+  const limit = tfId === '1Y' ? 300 : 1000;
+  let url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${limit}`;
+  if (endTimeMs != null) {
+    url += `&endTime=${Math.floor(endTimeMs)}`;
+  }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
@@ -228,16 +272,16 @@ export function subscribeBinanceKline(
 // =========================================================================
 function mapYahooParams(tfId: TimeframeId): { interval: string; range: string; aggregate?: '4h' | '12h' | '1Y' } {
   switch (tfId) {
-    case '1m': return { interval: '1m', range: '5d' };
-    case '5m': return { interval: '5m', range: '1mo' };
-    case '15m': return { interval: '15m', range: '1mo' };
-    case '30m': return { interval: '30m', range: '1mo' };
-    case '1h': return { interval: '60m', range: '3mo' };
-    case '4h': return { interval: '60m', range: '6mo', aggregate: '4h' };
-    case '12h': return { interval: '60m', range: '1y', aggregate: '12h' };
-    case '1d': return { interval: '1d', range: '2y' };
-    case '1w': return { interval: '1wk', range: '5y' };
-    case '1M': return { interval: '1mo', range: '10y' };
+    case '1m': return { interval: '1m', range: '7d' };
+    case '5m': return { interval: '5m', range: '60d' };
+    case '15m': return { interval: '15m', range: '60d' };
+    case '30m': return { interval: '30m', range: '60d' };
+    case '1h': return { interval: '60m', range: '2y' };
+    case '4h': return { interval: '60m', range: '2y', aggregate: '4h' };
+    case '12h': return { interval: '60m', range: '2y', aggregate: '12h' };
+    case '1d': return { interval: '1d', range: '10y' };
+    case '1w': return { interval: '1wk', range: 'max' };
+    case '1M': return { interval: '1mo', range: 'max' };
     case '1Y': return { interval: '1mo', range: 'max', aggregate: '1Y' };
   }
 }
@@ -252,7 +296,7 @@ async function fetchYahooViaProxy(
   const params = mapYahooParams(tfId);
   const url = `${cleanProxy}/api/yahoo/chart?symbol=${encodeURIComponent(symbol)}&interval=${params.interval}&range=${params.range}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
@@ -286,7 +330,7 @@ async function fetchYahooViaProxy(
 }
 
 // =========================================================================
-// UNIFIED ENTRY POINT
+// UNIFIED ENTRY POINT + INFINITE HISTORY BACKFILL
 // =========================================================================
 export async function fetchMarketBars(
   info: SymbolInfo,
@@ -304,20 +348,38 @@ export async function fetchMarketBars(
       return { bars: stockBars, source: 'proxy' };
     }
     return {
-      bars: generateSimulatedBars(info, tfId, 300),
+      bars: generateSimulatedBars(info, tfId, 1000),
       source: 'sim',
       note: '프록시 응답 실패 — 시뮬레이션 데이터로 표시 중',
     };
   }
 
   return {
-    bars: generateSimulatedBars(info, tfId, 300),
+    bars: generateSimulatedBars(info, tfId, 1000),
     source: 'sim',
     note:
       info.market === 'CRYPTO'
         ? 'Binance API 연결 불가 — 시뮬레이션 데이터 표시 중'
         : '설정에서 Cloudflare Worker 프록시 URL을 입력하면 실데이터가 연동됩니다',
   };
+}
+
+export async function fetchOlderMarketBars(
+  info: SymbolInfo,
+  tfId: TimeframeId,
+  oldestBar: BarData,
+  source: 'binance' | 'proxy' | 'sim'
+): Promise<BarData[]> {
+  if (source === 'binance' && tfId !== '1Y') {
+    const older = await fetchBinanceBars(info.symbol, tfId, oldestBar.time * 1000 - 1);
+    if (!older || older.length === 0) return [];
+    return older.filter(b => b.time < oldestBar.time);
+  }
+  if (source === 'sim') {
+    return generateOlderSimulatedBars(info, tfId, oldestBar, 500);
+  }
+  // Yahoo Finance already fetches maximum supported range on initial load
+  return [];
 }
 
 // =========================================================================
