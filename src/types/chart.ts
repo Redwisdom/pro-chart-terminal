@@ -38,7 +38,7 @@ export interface BarData {
   volume: number;
 }
 
-export type IndicatorType = 'SMA' | 'EMA' | 'BB' | 'VWAP' | 'VOL' | 'RSI' | 'MACD' | 'CUSTOM';
+export type IndicatorType = 'SMA' | 'EMA' | 'BB' | 'VWAP' | 'VOL' | 'RSI' | 'MACD' | 'CRS' | 'CUSTOM';
 
 export interface IndicatorConfig {
   id: string;
@@ -140,4 +140,5 @@ export const DEFAULT_INDICATORS: IndicatorConfig[] = [
   { id: 'vol', type: 'VOL', name: '거래량 (Volume)', overlay: true, enabled: true, color: '#64748b' },
   { id: 'rsi', type: 'RSI', name: 'RSI (14)', period: 14, overlay: false, enabled: true, color: '#a855f7' },
   { id: 'macd', type: 'MACD', name: 'MACD (12,26,9)', fast: 12, slow: 26, signal: 9, overlay: false, enabled: true, color: '#3b82f6' },
+  { id: 'crs', type: 'CRS', name: 'CRS (365, 90)', period: 365, signal: 90, overlay: false, enabled: true, color: '#10b981' },
 ];

@@ -25,6 +25,7 @@ import {
 } from '../types/chart';
 import {
   calcBB,
+  calcCRS,
   calcEMA,
   calcMACD,
   calcRSI,
@@ -77,6 +78,10 @@ interface ManagedSeries {
       macd?: {
         hist: ISeriesApi<'Histogram'>;
         macd: ISeriesApi<'Line'>;
+        signal: ISeriesApi<'Line'>;
+      };
+      crs?: {
+        main: ISeriesApi<'Line'>;
         signal: ISeriesApi<'Line'>;
       };
     }
@@ -237,6 +242,10 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           );
           entry.macd.macd.setData(toLineData(m.macd));
           entry.macd.signal.setData(toLineData(m.signal));
+        } else if (ind.type === 'CRS' && entry.crs) {
+          const c = calcCRS(closes, ind.period ?? 365, ind.signal ?? 90);
+          entry.crs.main.setData(toLineData(c.crs));
+          entry.crs.signal.setData(toLineData(c.signal));
         } else if (ind.type === 'CUSTOM' && ind.formula && entry.line) {
           const res = evaluateCustomFormula(ind.formula, nextBars);
           if (!res.error) entry.line.setData(toLineData(res.values));
@@ -475,6 +484,23 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         const macd = chart.addSeries(LineSeries, { color: '#3b82f6', lineWidth: 1, priceLineVisible: false, title: 'MACD' }, pIdx);
         const signal = chart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 1, priceLineVisible: false, title: 'Signal' }, pIdx);
         managed.subPanes.set(ind.id, { ind, macd: { hist, macd, signal } });
+      } else if (ind.type === 'CRS') {
+        const mainLine = chart.addSeries(
+          LineSeries,
+          { color: ind.color, lineWidth: 2, title: `CRS(${ind.period ?? 365})` },
+          pIdx
+        );
+        const sigLine = chart.addSeries(
+          LineSeries,
+          { color: '#f59e0b', lineWidth: 1, priceLineVisible: false, title: `EMA(${ind.signal ?? 90})` },
+          pIdx
+        );
+        mainLine.createPriceLine({ price: 50, color: 'rgba(16,185,129,0.65)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '+50' });
+        mainLine.createPriceLine({ price: 25, color: 'rgba(16,185,129,0.30)', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '+25' });
+        mainLine.createPriceLine({ price: 0, color: 'rgba(148,163,184,0.60)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '0' });
+        mainLine.createPriceLine({ price: -25, color: 'rgba(239,68,68,0.30)', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '-25' });
+        mainLine.createPriceLine({ price: -50, color: 'rgba(239,68,68,0.65)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '-50' });
+        managed.subPanes.set(ind.id, { ind, crs: { main: mainLine, signal: sigLine } });
       } else if (ind.type === 'CUSTOM') {
         const s = chart.addSeries(LineSeries, { color: ind.color, lineWidth: 2, title: ind.name }, pIdx);
         managed.subPanes.set(ind.id, { ind, line: s });

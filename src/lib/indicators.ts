@@ -160,6 +160,50 @@ export function calcMACD(values: number[], fast = 12, slow = 26, signal = 9) {
   return { macd, signal: sig, hist };
 }
 
+/**
+ * Compounded Risk Score (CRS) — 1:1 port of hybrid_crs_smma_indicator.pine / crs_trend.py
+ *
+ * For bar t >= length:
+ *   total    = sum_{i=1..length} (close[t] - close[t - i])
+ *   absSum   = sum_{i=1..length} |close[t] - close[t - i]|
+ *   crs[t]   = absSum > 0 ? (total / absSum) * 100 : 0
+ *   signal   = TradingView-standard EMA(crs, signalPeriod)
+ */
+export function calcCRS(
+  values: (number | null)[],
+  length = 365,
+  signalPeriod = 90
+): { crs: (number | null)[]; signal: (number | null)[] } {
+  const len = Math.max(2, Math.floor(length));
+  const sigLen = Math.max(2, Math.floor(signalPeriod));
+  const n = values.length;
+  const crs: (number | null)[] = new Array(n).fill(null);
+
+  for (let t = len; t < n; t++) {
+    const cur = values[t];
+    if (cur == null || !isFinite(cur)) continue;
+    let total = 0;
+    let absSum = 0;
+    let valid = true;
+    for (let i = 1; i <= len; i++) {
+      const prev = values[t - i];
+      if (prev == null || !isFinite(prev)) {
+        valid = false;
+        break;
+      }
+      const d = cur - prev;
+      total += d;
+      absSum += d >= 0 ? d : -d;
+    }
+    if (valid) {
+      crs[t] = absSum > 0 ? (total / absSum) * 100 : 0;
+    }
+  }
+
+  const signal = calcEMA(crs, sigLen);
+  return { crs, signal };
+}
+
 function calcRollingExtremum(values: (number | null)[], period: number, mode: 'max' | 'min'): (number | null)[] {
   const p = Math.max(1, Math.floor(period));
   const out: (number | null)[] = new Array(values.length).fill(null);
@@ -344,6 +388,9 @@ export function evaluateCustomFormula(
         case 'rsi':
           if (args.length < 2) throw new Error('rsi(series, period) 인자가 2개 필요합니다.');
           return calcRSI(args[0], scalar(args[1], 14));
+        case 'crs':
+          if (args.length < 2) throw new Error('crs(series, length) 인자가 2개 필요합니다.');
+          return calcCRS(args[0], scalar(args[1], 365), 90).crs;
         case 'stdev':
           if (args.length < 2) throw new Error('stdev(series, period) 인자가 2개 필요합니다.');
           return calcStdev(args[0], scalar(args[1], 20));

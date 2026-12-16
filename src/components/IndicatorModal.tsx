@@ -51,13 +51,32 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   };
 
   const updatePeriod = (id: string, val: number) => {
-    const p = Math.max(2, Math.min(300, val || 14));
+    const p = Math.max(2, Math.min(500, val || 14));
     onChange(
       indicators.map(i => {
         if (i.id !== id) return i;
         const nextName =
-          i.type === 'SMA' ? `MA ${p}` : i.type === 'EMA' ? `EMA ${p}` : i.type === 'RSI' ? `RSI (${p})` : i.name;
+          i.type === 'SMA'
+            ? `MA ${p}`
+            : i.type === 'EMA'
+            ? `EMA ${p}`
+            : i.type === 'RSI'
+            ? `RSI (${p})`
+            : i.type === 'CRS'
+            ? `CRS (${p}, ${i.signal ?? 90})`
+            : i.name;
         return { ...i, period: p, name: nextName };
+      })
+    );
+  };
+
+  const updateSignal = (id: string, val: number) => {
+    const s = Math.max(2, Math.min(300, val || 90));
+    onChange(
+      indicators.map(i => {
+        if (i.id !== id) return i;
+        const nextName = i.type === 'CRS' ? `CRS (${i.period ?? 365}, ${s})` : i.name;
+        return { ...i, signal: s, name: nextName };
       })
     );
   };
@@ -144,6 +163,36 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
               }`}
             />
           </label>
+        )}
+        {ind.type === 'CRS' && (
+          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+            <label className="flex items-center gap-1">
+              봉수
+              <input
+                type="number"
+                min={10}
+                max={500}
+                value={ind.period ?? 365}
+                onChange={e => updatePeriod(ind.id, parseInt(e.target.value, 10))}
+                className={`w-14 px-1.5 py-0.5 rounded border font-mono text-xs ${
+                  isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+                }`}
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              EMA
+              <input
+                type="number"
+                min={5}
+                max={300}
+                value={ind.signal ?? 90}
+                onChange={e => updateSignal(ind.id, parseInt(e.target.value, 10))}
+                className={`w-12 px-1.5 py-0.5 rounded border font-mono text-xs ${
+                  isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+                }`}
+              />
+            </label>
+          </div>
         )}
         {ind.custom && (
           <button

@@ -45,11 +45,19 @@ export function loadWorkspace(): PersistedWorkspace {
     if (!raw) return createDefaultWorkspace();
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>;
     const def = createDefaultWorkspace();
+    const loadedPanes = Array.isArray(parsed.panes) && parsed.panes.length >= 4 ? parsed.panes : def.panes;
+    const crsDefault = DEFAULT_INDICATORS.find(i => i.id === 'crs');
+    const migratedPanes = loadedPanes.map(p => {
+      if (crsDefault && !p.indicators.some(i => i.type === 'CRS')) {
+        return { ...p, indicators: [...p.indicators, { ...crsDefault }] };
+      }
+      return p;
+    });
     return {
       version: 1,
       layout: parsed.layout || def.layout,
       activePaneId: parsed.activePaneId || def.activePaneId,
-      panes: Array.isArray(parsed.panes) && parsed.panes.length >= 4 ? parsed.panes : def.panes,
+      panes: migratedPanes,
       watchlist: Array.isArray(parsed.watchlist) && parsed.watchlist.length > 0 ? parsed.watchlist : def.watchlist,
       settings: { ...def.settings, ...(parsed.settings || {}) },
     };
