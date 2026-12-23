@@ -46,12 +46,22 @@ export function loadWorkspace(): PersistedWorkspace {
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>;
     const def = createDefaultWorkspace();
     const loadedPanes = Array.isArray(parsed.panes) && parsed.panes.length >= 4 ? parsed.panes : def.panes;
-    const crsDefault = DEFAULT_INDICATORS.find(i => i.id === 'crs');
+    const ensureTypes: Array<'S1' | 'CRS' | 'S4'> = ['S1', 'CRS', 'S4'];
     const migratedPanes = loadedPanes.map(p => {
-      if (crsDefault && !p.indicators.some(i => i.type === 'CRS')) {
-        return { ...p, indicators: [...p.indicators, { ...crsDefault }] };
+      let inds = [...p.indicators];
+      for (const t of ensureTypes) {
+        if (!inds.some(i => i.type === t)) {
+          const defInd = DEFAULT_INDICATORS.find(i => i.type === t);
+          if (defInd) inds = [...inds, { ...defInd }];
+        }
       }
-      return p;
+      // Ensure existing CRS has default strategyPreset
+      inds = inds.map(i =>
+        i.type === 'CRS' && !i.strategyPreset
+          ? { ...i, strategyPreset: 's2_only', allowShort: false }
+          : i
+      );
+      return { ...p, indicators: inds };
     });
     const rawWatchlist = Array.isArray(parsed.watchlist) && parsed.watchlist.length > 0 ? parsed.watchlist : def.watchlist;
     const healedWatchlist = rawWatchlist.map(item => {

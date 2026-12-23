@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Plus, Sparkles, Trash2, X } from 'lucide-react';
 import type { IndicatorConfig } from '../types/chart';
 import { evaluateCustomFormula } from '../lib/indicators';
+import {
+  S1_PRESET_LABELS,
+  S2_PRESET_LABELS,
+  S4_MODE_LABELS,
+  type S1Preset,
+  type S2Preset,
+  type S4Mode,
+} from '../lib/strategies';
 
 interface IndicatorModalProps {
   open: boolean;
@@ -63,8 +71,14 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   if (!open) return null;
   const isDark = theme === 'dark';
 
-  const overlayInds = indicators.filter(i => i.overlay);
-  const paneInds = indicators.filter(i => !i.overlay);
+  const isStrategyType = (t: IndicatorConfig['type']) => t === 'S1' || t === 'CRS' || t === 'S4';
+  const strategyInds = indicators.filter(i => isStrategyType(i.type));
+  const overlayInds = indicators.filter(i => i.overlay && !isStrategyType(i.type));
+  const paneInds = indicators.filter(i => !i.overlay && !isStrategyType(i.type));
+
+  const patchInd = (id: string, patch: Partial<IndicatorConfig>) => {
+    onChange(indicators.map(i => (i.id === id ? { ...i, ...patch } : i)));
+  };
 
   const toggleInd = (id: string) => {
     onChange(indicators.map(i => (i.id === id ? { ...i, enabled: !i.enabled } : i)));
@@ -81,7 +95,7 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
             : i.type === 'RSI'
             ? `RSI (${p})`
             : i.type === 'CRS'
-            ? `CRS (${p}, ${i.signal ?? 90})`
+            ? `S2: CRS (${p}, ${i.signal ?? 90})`
             : i.name;
         return { ...i, period: p, name: nextName };
       })
@@ -103,7 +117,7 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
     onChange(
       indicators.map(i => {
         if (i.id !== id) return i;
-        const nextName = i.type === 'CRS' ? `CRS (${i.period ?? 365}, ${s})` : i.name;
+        const nextName = i.type === 'CRS' ? `S2: CRS (${i.period ?? 365}, ${s})` : i.name;
         return { ...i, signal: s, name: nextName };
       })
     );
@@ -129,7 +143,6 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
       },
       ...indicators,
     ]);
-    // Rotate next suggested color for convenience
     setNewMaColor(MA_COLORS[(indicators.length + 1) % MA_COLORS.length]);
   };
 
@@ -157,6 +170,121 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
 
   const isMaType = (t: IndicatorConfig['type']): t is MaKind =>
     t === 'SMA' || t === 'SMMA' || t === 'EMA';
+
+  const renderStrategyCard = (ind: IndicatorConfig) => {
+    const presetMap =
+      ind.type === 'S1'
+        ? S1_PRESET_LABELS
+        : ind.type === 'CRS'
+        ? S2_PRESET_LABELS
+        : S4_MODE_LABELS;
+    const defaultPreset: string =
+      ind.type === 'S1' ? 'atr_slope' : ind.type === 'CRS' ? 's2_only' : 'm2';
+    const currentPreset = (ind.strategyPreset || defaultPreset) as S1Preset | S2Preset | S4Mode;
+    const desc =
+      ind.type === 'S1'
+        ? '메인 차트 오버랩 · SMMA(7) / MA(50) + ATR 횡보 밴드 + 롱/숏/청산 마커'
+        : ind.type === 'CRS'
+        ? '하단 CRS(365, 90) 패널 + 메인 차트 매수/숏/청산 마커 (S2 & 하이브리드 A/B/C)'
+        : '하단 4 Stochastics 5선 리본(K676 · D19/38/156/500) + 메인 차트 마커';
+
+    return (
+      <div
+        key={ind.id}
+        className={`p-3 rounded-lg border space-y-2 ${
+          ind.enabled
+            ? isDark
+              ? 'bg-blue-500/10 border-blue-500/40'
+              : 'bg-blue-50/70 border-blue-300'
+            : isDark
+            ? 'bg-[#0b0e14] border-slate-800'
+            : 'bg-slate-50 border-slate-200'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-0">
+            <input
+              type="checkbox"
+              checked={ind.enabled}
+              onChange={() => toggleInd(ind.id)}
+              className="accent-blue-500 w-4 h-4 mt-0.5 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: ind.color }} />
+                <span className="font-bold text-xs">{ind.name}</span>
+                <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-500/20 text-slate-400">
+                  {ind.overlay ? '오버랩' : '하단 패널'}
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">{desc}</p>
+            </div>
+          </label>
+        </div>
+
+        {/* Strategy Mode & Direction Controls */}
+        <div className="flex flex-wrap items-center gap-2 pl-6">
+          <select
+            value={currentPreset}
+            onChange={e => patchInd(ind.id, { strategyPreset: e.target.value })}
+            className={`flex-1 min-w-[180px] px-2 py-1 rounded border text-[11px] cursor-pointer ${
+              isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+            }`}
+          >
+            {Object.entries(presetMap).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => patchInd(ind.id, { allowShort: !ind.allowShort })}
+            className={`px-2 py-1 rounded border text-[11px] font-medium shrink-0 transition ${
+              ind.allowShort
+                ? 'border-red-500/50 bg-red-500/15 text-red-400'
+                : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-500'
+            }`}
+            title="롱 전용 / 양방향(롱·숏) 전환"
+          >
+            {ind.allowShort ? '양방향 (롱/숏)' : '현물/롱 전용'}
+          </button>
+
+          {ind.type === 'CRS' && (
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <label className="flex items-center gap-1">
+                봉수
+                <input
+                  type="number"
+                  min={10}
+                  max={500}
+                  value={ind.period ?? 365}
+                  onChange={e => updatePeriod(ind.id, parseInt(e.target.value, 10))}
+                  className={`w-14 px-1.5 py-0.5 rounded border font-mono text-xs ${
+                    isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+              </label>
+              <label className="flex items-center gap-1">
+                EMA
+                <input
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={ind.signal ?? 90}
+                  onChange={e => updateSignal(ind.id, parseInt(e.target.value, 10))}
+                  className={`w-12 px-1.5 py-0.5 rounded border font-mono text-xs ${
+                    isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const renderRow = (ind: IndicatorConfig) => (
     <div
@@ -211,36 +339,6 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
             />
           </label>
         )}
-        {ind.type === 'CRS' && (
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            <label className="flex items-center gap-1">
-              봉수
-              <input
-                type="number"
-                min={10}
-                max={500}
-                value={ind.period ?? 365}
-                onChange={e => updatePeriod(ind.id, parseInt(e.target.value, 10))}
-                className={`w-14 px-1.5 py-0.5 rounded border font-mono text-xs ${
-                  isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
-                }`}
-              />
-            </label>
-            <label className="flex items-center gap-1">
-              EMA
-              <input
-                type="number"
-                min={5}
-                max={300}
-                value={ind.signal ?? 90}
-                onChange={e => updateSignal(ind.id, parseInt(e.target.value, 10))}
-                className={`w-12 px-1.5 py-0.5 rounded border font-mono text-xs ${
-                  isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
-                }`}
-              />
-            </label>
-          </div>
-        )}
         {ind.custom && (
           <button
             onClick={() => removeInd(ind.id)}
@@ -257,18 +355,18 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   return (
     <div
       onClick={e => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-10 sm:pt-12 px-3"
+      className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-8 sm:pt-12 px-3"
     >
       <div
-        className={`w-full max-w-xl rounded-lg border shadow-2xl overflow-hidden flex flex-col max-h-[85dvh] ${
+        className={`w-full max-w-xl rounded-lg border shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] ${
           isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
         }`}
       >
-        <div className={`flex items-center justify-between px-4 py-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+        <div className={`flex items-center justify-between px-4 py-3 border-b shrink-0 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
           <div>
-            <h2 className="text-sm font-bold">지표 및 커스텀 수식 관리</h2>
+            <h2 className="text-sm font-bold">지표 · 전략 · 커스텀 수식 관리</h2>
             <p className="text-[11px] text-slate-400">
-              오버랩 지표는 캔들에 겹쳐지고, 오실레이터 지표는 하단 독립 패널에 생성됩니다.
+              내 트레이딩뷰 전략(S1·S2·S4)과 오버랩/오실레이터 지표를 자유롭게 켜고 끌 수 있습니다.
             </p>
           </div>
           <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200">
@@ -277,8 +375,17 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
         </div>
 
         <div className="p-4 overflow-y-auto space-y-5 flex-1">
-          {/* 1. Overlay Indicators */}
+          {/* 0. My TradingView Strategies (S1, S2/Hybrid, S4) */}
           <div className="space-y-2.5">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold text-amber-500">
+              <Sparkles className="w-3.5 h-3.5" />
+              내 트레이딩뷰 전략 &amp; 지표 (S1 · S2 · S4)
+            </h3>
+            <div className="space-y-2">{strategyInds.map(renderStrategyCard)}</div>
+          </div>
+
+          {/* 1. Overlay Indicators */}
+          <div className={`pt-3 border-t space-y-2.5 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
             <h3 className="text-xs font-bold text-blue-500">1. 차트 오버랩 지표 (메인 캔들과 겹침)</h3>
 
             {/* Add MA Bar (일반 SMA / SMMA / EMA) */}

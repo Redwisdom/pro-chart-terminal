@@ -38,7 +38,19 @@ export interface BarData {
   volume: number;
 }
 
-export type IndicatorType = 'SMA' | 'SMMA' | 'EMA' | 'BB' | 'VWAP' | 'VOL' | 'RSI' | 'MACD' | 'CRS' | 'CUSTOM';
+export type IndicatorType =
+  | 'SMA'
+  | 'SMMA'
+  | 'EMA'
+  | 'BB'
+  | 'VWAP'
+  | 'VOL'
+  | 'RSI'
+  | 'MACD'
+  | 'CRS'
+  | 'S1'
+  | 'S4'
+  | 'CUSTOM';
 
 export interface IndicatorConfig {
   id: string;
@@ -53,6 +65,8 @@ export interface IndicatorConfig {
   slow?: number;
   signal?: number;
   formula?: string; // for CUSTOM indicators
+  strategyPreset?: string; // for S1, CRS(S2/Hybrid), S4 strategy modes
+  allowShort?: boolean; // true = 양방향(롱/숏), false = 롱 전용
   custom?: boolean;
 }
 
@@ -136,13 +150,15 @@ export const DEFAULT_SYMBOLS: SymbolInfo[] = [
 ];
 
 export const DEFAULT_INDICATORS: IndicatorConfig[] = [
+  { id: 's1', type: 'S1', name: 'S1: SMMA7/MA50 전략', period: 7, slow: 50, overlay: true, enabled: false, color: '#38bdf8', strategyPreset: 'atr_slope', allowShort: true },
   { id: 'ma20', type: 'SMA', name: 'MA 20', period: 20, overlay: true, enabled: true, color: '#f59e0b' },
   { id: 'ma60', type: 'SMA', name: 'MA 60', period: 60, overlay: true, enabled: true, color: '#3b82f6' },
   { id: 'ema12', type: 'EMA', name: 'EMA 12', period: 12, overlay: true, enabled: false, color: '#a855f7' },
   { id: 'bb', type: 'BB', name: 'Bollinger Bands', period: 20, mult: 2, overlay: true, enabled: false, color: '#06b6d4' },
   { id: 'vwap', type: 'VWAP', name: 'VWAP', overlay: true, enabled: false, color: '#ec4899' },
   { id: 'vol', type: 'VOL', name: '거래량 (Volume)', overlay: true, enabled: true, color: '#64748b' },
+  { id: 'crs', type: 'CRS', name: 'S2: CRS (365, 90)', period: 365, signal: 90, overlay: false, enabled: true, color: '#10b981', strategyPreset: 's2_only', allowShort: false },
+  { id: 's4', type: 'S4', name: 'S4: 4 Stochastics 리본', overlay: false, enabled: false, color: '#d946ef', strategyPreset: 'm2', allowShort: false },
   { id: 'rsi', type: 'RSI', name: 'RSI (14)', period: 14, overlay: false, enabled: true, color: '#a855f7' },
   { id: 'macd', type: 'MACD', name: 'MACD (12,26,9)', fast: 12, slow: 26, signal: 9, overlay: false, enabled: true, color: '#3b82f6' },
-  { id: 'crs', type: 'CRS', name: 'CRS (365, 90)', period: 365, signal: 90, overlay: false, enabled: true, color: '#10b981' },
 ];

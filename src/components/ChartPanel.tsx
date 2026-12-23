@@ -8,9 +8,13 @@ import {
   LineSeries,
   LineStyle,
   createChart,
+  createSeriesMarkers,
   type IChartApi,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
+  type SeriesMarker,
   type SeriesType,
+  type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import {
@@ -25,7 +29,6 @@ import {
 } from '../types/chart';
 import {
   calcBB,
-  calcCRS,
   calcEMA,
   calcMACD,
   calcRSI,
@@ -35,6 +38,16 @@ import {
   computeHeikinAshi,
   evaluateCustomFormula,
 } from '../lib/indicators';
+import {
+  computeS1Strategy,
+  computeS2Strategy,
+  computeS4Strategy,
+  type S1Preset,
+  type S2Preset,
+  type S4Mode,
+  type StrategySignalEvent,
+  type StrategyStatusBadge,
+} from '../lib/strategies';
 import {
   fetchMarketBars,
   fetchOlderMarketBars,
@@ -64,6 +77,7 @@ interface HudState {
 
 interface ManagedSeries {
   main: ISeriesApi<SeriesType>;
+  markers: ISeriesMarkersPluginApi<Time>;
   vol?: ISeriesApi<'Histogram'>;
   overlays: Map<
     string,
@@ -85,6 +99,13 @@ interface ManagedSeries {
       crs?: {
         main: ISeriesApi<'Line'>;
         signal: ISeriesApi<'Line'>;
+      };
+      s4?: {
+        k1: ISeriesApi<'Line'>;
+        d1: ISeriesApi<'Line'>;
+        d2: ISeriesApi<'Line'>;
+        d3: ISeriesApi<'Line'>;
+        d4: ISeriesApi<'Line'>;
       };
     }
   >;
@@ -132,6 +153,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hud, setHud] = useState<HudState>({ bar: null, source: 'sim' });
+  const [strategyBadges, setStrategyBadges] = useState<StrategyStatusBadge[]>([]);
   const [pendingPoint, setPendingPoint] = useState<DrawingPoint | null>(null);
   const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
   const [renderTick, setRenderTick] = useState(0);
@@ -206,6 +228,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           )
           .filter((x): x is { time: UTCTimestamp; value: number } => x !== null);
 
+      const allSignals: StrategySignalEvent[] = [];
+      const badges: StrategyStatusBadge[] = [];
+
       // 3. Overlay indicators
       for (const { ind, series } of managed.overlays.values()) {
         if (ind.type === 'SMA') {
@@ -221,6 +246,20 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           series[0]?.setData(toLineData(bb.upper));
           series[1]?.setData(toLineData(bb.mid));
           series[2]?.setData(toLineData(bb.lower));
+        } else if (ind.type === 'S1') {
+          const s1 = computeS1Strategy(
+            nextBars,
+            (ind.strategyPreset as S1Preset) || 'atr_slope',
+            ind.allowShort ?? true,
+            ind.period ?? 7,
+            ind.slow ?? 50
+          );
+          series[0]?.setData(toLineData(s1.smma));
+          series[1]?.setData(toLineData(s1.ma));
+          series[2]?.setData(toLineData(s1.upperBand));
+          series[3]?.setData(toLineData(s1.lowerBand));
+          allSignals.push(...s1.signals);
+          if (s1.status) badges.push(s1.status);
         } else if (ind.type === 'CUSTOM' && ind.formula) {
           const res = evaluateCustomFormula(ind.formula, nextBars);
           if (!res.error) series[0]?.setData(toLineData(res.values));
@@ -250,14 +289,47 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           entry.macd.macd.setData(toLineData(m.macd));
           entry.macd.signal.setData(toLineData(m.signal));
         } else if (ind.type === 'CRS' && entry.crs) {
-          const c = calcCRS(closes, ind.period ?? 365, ind.signal ?? 90);
-          entry.crs.main.setData(toLineData(c.crs));
-          entry.crs.signal.setData(toLineData(c.signal));
+          const s2 = computeS2Strategy(
+            nextBars,
+            (ind.strategyPreset as S2Preset) || 's2_only',
+            ind.allowShort ?? false,
+            ind.period ?? 365,
+            ind.signal ?? 90
+          );
+          entry.crs.main.setData(toLineData(s2.crs));
+          entry.crs.signal.setData(toLineData(s2.signal));
+          allSignals.push(...s2.signals);
+          if (s2.status) badges.push(s2.status);
+        } else if (ind.type === 'S4' && entry.s4) {
+          const s4 = computeS4Strategy(
+            nextBars,
+            (ind.strategyPreset as S4Mode) || 'm2',
+            ind.allowShort ?? false
+          );
+          entry.s4.k1.setData(toLineData(s4.k1));
+          entry.s4.d1.setData(toLineData(s4.d1));
+          entry.s4.d2.setData(toLineData(s4.d2));
+          entry.s4.d3.setData(toLineData(s4.d3));
+          entry.s4.d4.setData(toLineData(s4.d4));
+          allSignals.push(...s4.signals);
+          if (s4.status) badges.push(s4.status);
         } else if (ind.type === 'CUSTOM' && ind.formula && entry.line) {
           const res = evaluateCustomFormula(ind.formula, nextBars);
           if (!res.error) entry.line.setData(toLineData(res.values));
         }
       }
+
+      // 4b. Apply strategy entry/exit markers on main chart (must be sorted by time asc)
+      allSignals.sort((a, b) => a.time - b.time);
+      const markers: SeriesMarker<Time>[] = allSignals.map(sig => ({
+        time: sig.time as UTCTimestamp,
+        position: sig.kind === 'long' ? 'belowBar' : sig.kind === 'short' ? 'aboveBar' : 'aboveBar',
+        shape: sig.kind === 'long' ? 'arrowUp' : sig.kind === 'short' ? 'arrowDown' : 'circle',
+        color: sig.color,
+        text: sig.label,
+      }));
+      managed.markers.setMarkers(markers);
+      setStrategyBadges(badges);
 
       // 5. Manage visible range cleanly
       if (resetRange) {
@@ -459,6 +531,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
 
     const managed: ManagedSeries = {
       main: mainSeries,
+      markers: createSeriesMarkers(mainSeries, []),
       overlays: new Map(),
       subPanes: new Map(),
     };
@@ -493,6 +566,12 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         const sMid = chart.addSeries(LineSeries, { color: ind.color, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false }, 0);
         const sLo = chart.addSeries(LineSeries, { color: ind.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false }, 0);
         managed.overlays.set(ind.id, { ind, series: [sUp, sMid, sLo] });
+      } else if (ind.type === 'S1') {
+        const sSmma = chart.addSeries(LineSeries, { color: '#38bdf8', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, title: `SMMA(${ind.period ?? 7})` }, 0);
+        const sMa = chart.addSeries(LineSeries, { color: '#22c55e', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, title: `MA(${ind.slow ?? 50})` }, 0);
+        const sUp = chart.addSeries(LineSeries, { color: 'rgba(245,158,11,0.55)', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false }, 0);
+        const sLo = chart.addSeries(LineSeries, { color: 'rgba(245,158,11,0.55)', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false }, 0);
+        managed.overlays.set(ind.id, { ind, series: [sSmma, sMa, sUp, sLo] });
       }
     }
 
@@ -528,6 +607,17 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         mainLine.createPriceLine({ price: -25, color: 'rgba(239,68,68,0.30)', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '-25' });
         mainLine.createPriceLine({ price: -50, color: 'rgba(239,68,68,0.65)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '-50' });
         managed.subPanes.set(ind.id, { ind, crs: { main: mainLine, signal: sigLine } });
+      } else if (ind.type === 'S4') {
+        const k1 = chart.addSeries(LineSeries, { color: '#2563eb', lineWidth: 1, priceLineVisible: false, title: 'K1(676)' }, pIdx);
+        const d1 = chart.addSeries(LineSeries, { color: '#22c55e', lineWidth: 2, priceLineVisible: false, title: 'D1(156)' }, pIdx);
+        const d2 = chart.addSeries(LineSeries, { color: '#ef4444', lineWidth: 2, priceLineVisible: false, title: 'D2(38)' }, pIdx);
+        const d3 = chart.addSeries(LineSeries, { color: '#d946ef', lineWidth: 2, priceLineVisible: false, title: 'D3(19)' }, pIdx);
+        const d4 = chart.addSeries(LineSeries, { color: isDark ? '#f8fafc' : '#0f172a', lineWidth: 2, title: 'D4(500)' }, pIdx);
+        d4.createPriceLine({ price: 100, color: 'rgba(239,68,68,0.5)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '100' });
+        d4.createPriceLine({ price: 80, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: '80' });
+        d4.createPriceLine({ price: 20, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: '20' });
+        d4.createPriceLine({ price: 0, color: 'rgba(239,68,68,0.5)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '0' });
+        managed.subPanes.set(ind.id, { ind, s4: { k1, d1, d2, d3, d4 } });
       } else if (ind.type === 'CUSTOM') {
         const s = chart.addSeries(LineSeries, { color: ind.color, lineWidth: 2, title: ind.name }, pIdx);
         managed.subPanes.set(ind.id, { ind, line: s });
@@ -600,7 +690,13 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     pendingPrependShiftRef.current = 0;
     const shouldInitRange = !hasInitialRangeRef.current;
     syncSeriesData(bars, shouldInitRange, shift);
-  }, [bars, syncSeriesData]);
+
+    // S4 (4 Stochastics) needs K=676 + D4=500 = 1,176 bars to warm up D4 macro line
+    const s4Enabled = pane.indicators.some(i => i.type === 'S4' && i.enabled);
+    if (s4Enabled && bars.length < 1300 && hasMoreHistoryRef.current && !loadingOlderRef.current) {
+      triggerLoadOlder();
+    }
+  }, [bars, pane.indicators, syncSeriesData, triggerLoadOlder]);
 
   // 4. Drawing overlay pointer handlers
   const coordsToPoint = (e: React.MouseEvent<SVGSVGElement>): DrawingPoint | null => {
@@ -813,6 +909,24 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
             </span>
           )}
         </div>
+        {strategyBadges.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+            {strategyBadges.map(b => (
+              <span
+                key={b.tag}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono ${
+                  b.pos === 'LONG'
+                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                    : b.pos === 'SHORT'
+                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                    : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
+                }`}
+              >
+                {b.tag}: {b.pos} ({b.detail})
+              </span>
+            ))}
+          </div>
+        )}
         {hud.note && <div className="text-[10px] text-amber-400/90">{hud.note}</div>}
       </div>
 
