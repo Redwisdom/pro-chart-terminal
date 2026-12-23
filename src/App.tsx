@@ -412,9 +412,11 @@ export default function App() {
 
       {/* BODY: LEFT DRAWING BAR (Desktop) + CENTER MULTI-CHART + RIGHT WATCHLIST (Desktop) / TABBED VIEW (Mobile) */}
       <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden relative">
-        {/* Left Drawing Toolbar (Desktop only — hidden on narrow mobile portrait for full chart width) */}
+        {/* Left Drawing Toolbar (visible on Desktop and Mobile chart tab) */}
         <aside
-          className={`hidden md:flex w-10 shrink-0 border-r flex-col items-center py-2 gap-1.5 z-10 ${
+          className={`${
+            mobileTab === 'watchlist' ? 'hidden md:flex' : 'flex'
+          } w-9 md:w-10 shrink-0 border-r flex-col items-center py-2 gap-1.5 z-10 ${
             isDark ? 'bg-[#111622] border-slate-800' : 'bg-slate-50 border-slate-200'
           }`}
         >
