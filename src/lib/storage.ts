@@ -32,7 +32,7 @@ export function createDefaultWorkspace(): PersistedWorkspace {
     watchlist: DEFAULT_SYMBOLS.map(s => ({ ...s })),
     settings: {
       proxyUrl: '',
-      theme: 'dark',
+      theme: 'system',
       syncCrosshair: true,
       showWatchlist: true,
     },

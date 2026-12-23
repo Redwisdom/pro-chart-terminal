@@ -85,9 +85,11 @@ export interface WatchlistQuote {
   source: 'binance' | 'proxy' | 'sim';
 }
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export interface AppSettings {
   proxyUrl: string; // Cloudflare Worker URL for US/KR stocks
-  theme: 'dark' | 'light';
+  theme: ThemeMode;
   syncCrosshair: boolean;
   showWatchlist: boolean;
 }
