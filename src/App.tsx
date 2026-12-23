@@ -10,6 +10,7 @@ import {
   Monitor,
   Moon,
   Rows2,
+  Ruler,
   Search,
   Settings,
   SlidersHorizontal,
@@ -379,6 +380,33 @@ export default function App() {
               {enabledIndCount}
             </span>
           </button>
+
+          {/* Price / % Range Measure Tool (Accessible on both PC & Smartphone) */}
+          <button
+            onClick={() => setActiveTool(t => (t === 'measure' ? 'crosshair' : 'measure'))}
+            title="구간 수익률(%) 측정 — 시작점과 끝점을 클릭하세요"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded border transition shrink-0 font-medium ${
+              activeTool === 'measure'
+                ? 'bg-blue-600 border-blue-500 text-white'
+                : isDark
+                ? 'bg-[#0b0e14] border-slate-700 hover:border-blue-500'
+                : 'bg-white border-slate-300 hover:border-blue-500'
+            }`}
+          >
+            <Ruler className="w-3.5 h-3.5" />
+            <span>측정</span>
+          </button>
+
+          {activePane.drawings.length > 0 && (
+            <button
+              onClick={handleClearDrawings}
+              title="측정/드로잉 지우기"
+              className="flex items-center gap-1 px-2 py-1 rounded border border-red-500/40 text-red-400 hover:bg-red-500/10 transition shrink-0 text-[11px]"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>지우기</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -392,6 +420,7 @@ export default function App() {
         >
           {[
             { id: 'crosshair' as DrawingTool, icon: Crosshair, title: '십자선 / 이동' },
+            { id: 'measure' as DrawingTool, icon: Ruler, title: '구간 수익률(%) 측정 (2점 클릭)' },
             { id: 'trendline' as DrawingTool, icon: TrendingUp, title: '추세선 (2점 클릭)' },
             { id: 'hline' as DrawingTool, icon: Minus, title: '수평선 (1점 클릭)' },
             { id: 'fib' as DrawingTool, icon: SlidersHorizontal, title: '피보나치 되돌림 (2점 클릭)' },

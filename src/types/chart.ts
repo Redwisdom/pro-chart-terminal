@@ -15,7 +15,7 @@ export type TimeframeId =
 
 export type CandleType = 'candlestick' | 'heikin_ashi' | 'line' | 'area';
 
-export type DrawingTool = 'crosshair' | 'trendline' | 'hline' | 'fib';
+export type DrawingTool = 'crosshair' | 'trendline' | 'hline' | 'fib' | 'measure';
 
 export type LayoutMode = '1' | '2h' | '2v' | '4';
 
@@ -77,7 +77,7 @@ export interface DrawingPoint {
 
 export interface DrawingItem {
   id: string;
-  type: 'trendline' | 'hline' | 'fib';
+  type: 'trendline' | 'hline' | 'fib' | 'measure';
   p1: DrawingPoint;
   p2?: DrawingPoint;
   color: string;

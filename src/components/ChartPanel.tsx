@@ -759,7 +759,11 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     if (!chart || !series || !el) return [];
 
     const all: DrawingItem[] = [...pane.drawings];
-    if (pendingPoint && hoverPoint && (activeTool === 'trendline' || activeTool === 'fib')) {
+    if (
+      pendingPoint &&
+      hoverPoint &&
+      (activeTool === 'trendline' || activeTool === 'fib' || activeTool === 'measure')
+    ) {
       all.push({
         id: 'pending',
         type: activeTool,
@@ -782,6 +786,13 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       return { d, c1, c2, width };
     });
   }, [pane.drawings, pendingPoint, hoverPoint, activeTool, renderTick]);
+
+  const formatDuration = (sec: number) => {
+    const abs = Math.abs(sec);
+    if (abs < 3600) return `${Math.round(abs / 60)}분`;
+    if (abs < 86400) return `${(abs / 3600).toFixed(1)}시간`;
+    return `${(abs / 86400).toFixed(1)}일`;
+  };
 
   const activeBar = hud.bar;
   const isUp = activeBar ? activeBar.close >= activeBar.open : true;
@@ -836,6 +847,92 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
               </g>
             );
           }
+          if (d.type === 'measure' && c1.x != null && c1.y != null && c2?.x != null && c2?.y != null && d.p2) {
+            const xMin = Math.min(c1.x, c2.x);
+            const yMin = Math.min(c1.y, c2.y);
+            const boxW = Math.max(Math.abs(c2.x - c1.x), 2);
+            const boxH = Math.max(Math.abs(c2.y - c1.y), 2);
+            const delta = d.p2.price - d.p1.price;
+            const pct = d.p1.price !== 0 ? (delta / d.p1.price) * 100 : 0;
+            const up = delta >= 0;
+            const strokeCol = up ? '#10b981' : '#ef4444';
+            const fillCol = up ? 'rgba(16,185,129,0.18)' : 'rgba(239,68,68,0.18)';
+            const deltaSign = up ? '+' : '-';
+            const deltaStr = `${deltaSign}${symbolInfo.currency}${Math.abs(delta).toLocaleString('en-US', {
+              minimumFractionDigits: symbolInfo.decimals,
+              maximumFractionDigits: symbolInfo.decimals,
+            })}`;
+            const pctStr = `${up ? '+' : ''}${pct.toFixed(2)}%`;
+
+            const tStart = Math.min(d.p1.time, d.p2.time);
+            const tEnd = Math.max(d.p1.time, d.p2.time);
+            let barCount = 0;
+            for (const b of displayBarsRef.current) {
+              if (b.time >= tStart && b.time <= tEnd) barCount++;
+            }
+            const durStr = formatDuration(tEnd - tStart);
+            const subLine = `${barCount}봉 · ${durStr}`;
+
+            const labelW = 168;
+            const labelH = 42;
+            const rawLx = xMin + boxW / 2 - labelW / 2;
+            const lx = Math.max(6, Math.min(width - labelW - 72, rawLx));
+            const ly = up ? Math.max(6, yMin - labelH - 8) : yMin + boxH + 8;
+
+            const midX = xMin + boxW / 2;
+            const midY = yMin + boxH / 2;
+
+            return (
+              <g key={d.id}>
+                <rect
+                  x={xMin}
+                  y={yMin}
+                  width={boxW}
+                  height={boxH}
+                  fill={fillCol}
+                  stroke={strokeCol}
+                  strokeWidth={1.4}
+                />
+                {/* Center vertical & horizontal guide lines */}
+                <line x1={midX} y1={yMin} x2={midX} y2={yMin + boxH} stroke={strokeCol} strokeWidth={1} strokeDasharray="3 3" />
+                <line x1={xMin} y1={midY} x2={xMin + boxW} y2={midY} stroke={strokeCol} strokeWidth={1} strokeDasharray="3 3" />
+                <circle cx={c1.x} cy={c1.y} r={3.5} fill={strokeCol} />
+                <circle cx={c2.x} cy={c2.y} r={3.5} fill={strokeCol} />
+
+                {/* Floating measurement badge */}
+                <rect
+                  x={lx}
+                  y={ly}
+                  width={labelW}
+                  height={labelH}
+                  rx={6}
+                  fill={strokeCol}
+                  fillOpacity={0.94}
+                />
+                <text
+                  x={lx + labelW / 2}
+                  y={ly + 16}
+                  fill="#ffffff"
+                  fontSize={12}
+                  fontWeight="bold"
+                  fontFamily="monospace"
+                  textAnchor="middle"
+                >
+                  {pctStr} ({deltaStr})
+                </text>
+                <text
+                  x={lx + labelW / 2}
+                  y={ly + 32}
+                  fill="rgba(255,255,255,0.9)"
+                  fontSize={10}
+                  fontFamily="monospace"
+                  textAnchor="middle"
+                >
+                  {subLine}
+                </text>
+              </g>
+            );
+          }
           if (d.type === 'fib' && c1.x != null && c1.y != null && c2?.x != null && c2?.y != null && d.p2) {
             const xLeft = Math.min(c1.x, c2.x);
             const xRight = Math.max(c1.x, c2.x, xLeft + 100);
@@ -862,6 +959,21 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           return null;
         })}
       </svg>
+
+      {/* Active Drawing / Measure Tool Hint Pill */}
+      {activeTool !== 'crosshair' && (
+        <div className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-blue-600/90 text-white text-[11px] font-medium shadow-lg whitespace-nowrap">
+          {activeTool === 'measure'
+            ? pendingPoint
+              ? '끝점을 클릭(터치)하면 수익률(%) 구간이 고정됩니다'
+              : '수익률 측정: 시작점을 클릭(터치)하세요'
+            : activeTool === 'hline'
+            ? '수평선을 놓을 가격 위치를 클릭하세요'
+            : pendingPoint
+            ? '끝점을 클릭하여 완성하세요'
+            : '시작점을 클릭하세요'}
+        </div>
+      )}
 
       {/* Top-Left OHLCV & Source HUD */}
       <div className="pointer-events-none absolute top-2 left-2.5 z-20 flex flex-col gap-0.5 max-w-[calc(100%-90px)]">
