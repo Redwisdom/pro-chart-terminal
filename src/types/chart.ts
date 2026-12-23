@@ -119,7 +119,9 @@ export const TIMEFRAMES: { id: TimeframeId; label: string; seconds: number; bina
 
 export const DEFAULT_SYMBOLS: SymbolInfo[] = [
   { symbol: 'BTCUSDT', name: 'Bitcoin / Tether', market: 'CRYPTO', basePrice: 96400, volatility: 0.014, decimals: 2, currency: '$' },
+  { symbol: 'BTCKRW', name: '비트코인 (원화)', market: 'CRYPTO', basePrice: 140000000, volatility: 0.014, decimals: 0, currency: '₩' },
   { symbol: 'ETHUSDT', name: 'Ethereum / Tether', market: 'CRYPTO', basePrice: 3420, volatility: 0.018, decimals: 2, currency: '$' },
+  { symbol: 'ETHKRW', name: '이더리움 (원화)', market: 'CRYPTO', basePrice: 4950000, volatility: 0.018, decimals: 0, currency: '₩' },
   { symbol: 'SOLUSDT', name: 'Solana / Tether', market: 'CRYPTO', basePrice: 218, volatility: 0.024, decimals: 2, currency: '$' },
   { symbol: 'XRPUSDT', name: 'Ripple / Tether', market: 'CRYPTO', basePrice: 2.38, volatility: 0.022, decimals: 4, currency: '$' },
   { symbol: 'AAPL', name: 'Apple Inc.', market: 'US', basePrice: 234.5, volatility: 0.011, decimals: 2, currency: '$' },

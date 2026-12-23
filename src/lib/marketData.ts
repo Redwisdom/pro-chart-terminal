@@ -11,6 +11,58 @@ export interface FetchBarsResult {
   bars: BarData[];
   source: 'binance' | 'proxy' | 'sim';
   note?: string;
+  fxRate?: number; // > 1 when Binance USDT bars are converted to KRW
+}
+
+export function parseKrwCryptoBase(symbol: string): string | null {
+  const upper = symbol.trim().toUpperCase();
+  if (/^KRW-[A-Z0-9]{2,10}$/.test(upper)) return upper.slice(4);
+  if (/^[A-Z0-9]{2,10}KRW$/.test(upper) && upper !== 'USDKRW') return upper.slice(0, -3);
+  return null;
+}
+
+export function getUnitLabel(info: SymbolInfo): string {
+  if (info.currency === '₩') return 'KRW (₩)';
+  if (info.market === 'CRYPTO') return 'USDT ($)';
+  return 'USD ($)';
+}
+
+let cachedUsdKrw: { rate: number; ts: number } | null = null;
+const FALLBACK_USD_KRW = 1450;
+
+export async function fetchUsdKrwRate(): Promise<number> {
+  if (cachedUsdKrw && Date.now() - cachedUsdKrw.ts < 10 * 60 * 1000) {
+    return cachedUsdKrw.rate;
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch('https://open.er-api.com/v6/latest/USD', { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = await res.json();
+      const krw = Number(json?.rates?.KRW);
+      if (krw && isFinite(krw) && krw > 500 && krw < 5000) {
+        cachedUsdKrw = { rate: krw, ts: Date.now() };
+        return krw;
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  return cachedUsdKrw?.rate ?? FALLBACK_USD_KRW;
+}
+
+function scaleBars(bars: BarData[], rate: number, decimals: number): BarData[] {
+  if (rate === 1) return bars;
+  return bars.map(b => ({
+    time: b.time,
+    open: Number((b.open * rate).toFixed(decimals)),
+    high: Number((b.high * rate).toFixed(decimals)),
+    low: Number((b.low * rate).toFixed(decimals)),
+    close: Number((b.close * rate).toFixed(decimals)),
+    volume: b.volume,
+  }));
 }
 
 export function resolveSymbolInfo(symbol: string, watchlist: SymbolInfo[]): SymbolInfo {
@@ -19,6 +71,22 @@ export function resolveSymbolInfo(symbol: string, watchlist: SymbolInfo[]): Symb
     watchlist.find(s => s.symbol.toUpperCase() === upper) ||
     DEFAULT_SYMBOLS.find(s => s.symbol.toUpperCase() === upper);
   if (existing) return existing;
+
+  const krwBase = parseKrwCryptoBase(upper);
+  if (krwBase) {
+    const normalized = `${krwBase}KRW`;
+    const preset = DEFAULT_SYMBOLS.find(s => s.symbol === normalized);
+    if (preset) return preset;
+    return {
+      symbol: normalized,
+      name: `${krwBase} (원화)`,
+      market: 'CRYPTO',
+      basePrice: krwBase === 'BTC' ? 140000000 : krwBase === 'ETH' ? 4950000 : 150000,
+      volatility: 0.018,
+      decimals: 0,
+      currency: '₩',
+    };
+  }
 
   const isKR = upper.endsWith('.KS') || upper.endsWith('.KQ') || /^\d{6}$/.test(upper);
   const isCrypto =
@@ -227,11 +295,15 @@ async function fetchBinanceBars(
 export function subscribeBinanceKline(
   symbol: string,
   tfId: TimeframeId,
-  onBar: (bar: BarData) => void
+  onBar: (bar: BarData) => void,
+  fxRate = 1,
+  decimals = 2
 ): () => void {
   const tf = TIMEFRAMES.find(t => t.id === tfId);
   if (!tf?.binance) return () => {};
-  const wsUrl = `wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${tf.binance}`;
+  const krwBase = parseKrwCryptoBase(symbol);
+  const binanceSym = krwBase ? `${krwBase}USDT` : symbol;
+  const wsUrl = `wss://stream.binance.com:9443/ws/${binanceSym.toLowerCase()}@kline_${tf.binance}`;
   let ws: WebSocket | null = null;
   let closed = false;
   try {
@@ -242,12 +314,14 @@ export function subscribeBinanceKline(
         const msg = JSON.parse(ev.data);
         const k = msg?.k;
         if (!k) return;
+        const scale = (val: string) =>
+          fxRate === 1 ? parseFloat(val) : Number((parseFloat(val) * fxRate).toFixed(decimals));
         onBar({
           time: Math.floor(Number(k.t) / 1000),
-          open: parseFloat(k.o),
-          high: parseFloat(k.h),
-          low: parseFloat(k.l),
-          close: parseFloat(k.c),
+          open: scale(k.o),
+          high: scale(k.h),
+          low: scale(k.l),
+          close: scale(k.c),
           volume: parseFloat(k.v),
         });
       } catch {
@@ -338,9 +412,21 @@ export async function fetchMarketBars(
   proxyUrl: string
 ): Promise<FetchBarsResult> {
   if (info.market === 'CRYPTO') {
-    const live = await fetchBinanceBars(info.symbol, tfId);
+    const krwBase = parseKrwCryptoBase(info.symbol);
+    const binanceSym = krwBase ? `${krwBase}USDT` : info.symbol;
+    const [live, fxRate] = await Promise.all([
+      fetchBinanceBars(binanceSym, tfId),
+      krwBase ? fetchUsdKrwRate() : Promise.resolve(1),
+    ]);
     if (live && live.length > 0) {
-      return { bars: live, source: 'binance' };
+      return {
+        bars: scaleBars(live, fxRate, info.decimals),
+        source: 'binance',
+        fxRate,
+        note: krwBase
+          ? `Binance ${binanceSym} × 실시간 환율 (₩${Math.round(fxRate).toLocaleString()}/USD)`
+          : undefined,
+      };
     }
   } else if (proxyUrl.trim()) {
     const stockBars = await fetchYahooViaProxy(proxyUrl, info.symbol, tfId);
@@ -368,12 +454,16 @@ export async function fetchOlderMarketBars(
   info: SymbolInfo,
   tfId: TimeframeId,
   oldestBar: BarData,
-  source: 'binance' | 'proxy' | 'sim'
+  source: 'binance' | 'proxy' | 'sim',
+  fxRate = 1
 ): Promise<BarData[]> {
   if (source === 'binance' && tfId !== '1Y') {
-    const older = await fetchBinanceBars(info.symbol, tfId, oldestBar.time * 1000 - 1);
+    const krwBase = parseKrwCryptoBase(info.symbol);
+    const binanceSym = krwBase ? `${krwBase}USDT` : info.symbol;
+    const older = await fetchBinanceBars(binanceSym, tfId, oldestBar.time * 1000 - 1);
     if (!older || older.length === 0) return [];
-    return older.filter(b => b.time < oldestBar.time);
+    const filtered = older.filter(b => b.time < oldestBar.time);
+    return scaleBars(filtered, fxRate, info.decimals);
   }
   if (source === 'sim') {
     return generateOlderSimulatedBars(info, tfId, oldestBar, 500);
@@ -391,22 +481,46 @@ export async function fetchWatchlistQuotes(
 ): Promise<Record<string, WatchlistQuote>> {
   const quotes: Record<string, WatchlistQuote> = {};
 
-  // 1) Crypto via Binance 24hr ticker
+  // 1) Crypto via Binance 24hr ticker (with live USD/KRW conversion for *KRW pairs)
   const cryptoSyms = symbols.filter(s => s.market === 'CRYPTO');
   if (cryptoSyms.length > 0) {
     try {
-      const symParam = encodeURIComponent(JSON.stringify(cryptoSyms.map(s => s.symbol)));
-      const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbols=${symParam}`);
+      const hasKrwCrypto = cryptoSyms.some(s => parseKrwCryptoBase(s.symbol) !== null);
+      const binanceTargets = Array.from(
+        new Set(
+          cryptoSyms.map(s => {
+            const base = parseKrwCryptoBase(s.symbol);
+            return base ? `${base}USDT` : s.symbol;
+          })
+        )
+      );
+      const symParam = encodeURIComponent(JSON.stringify(binanceTargets));
+      const [res, fxRate] = await Promise.all([
+        fetch(`https://api.binance.com/api/v3/ticker/24hr?symbols=${symParam}`),
+        hasKrwCrypto ? fetchUsdKrwRate() : Promise.resolve(1),
+      ]);
       if (res.ok) {
         const arr = await res.json();
         if (Array.isArray(arr)) {
+          const byBinance = new Map<string, { price: number; changePct: number }>();
           for (const item of arr) {
-            quotes[item.symbol] = {
-              symbol: item.symbol,
+            byBinance.set(item.symbol, {
               price: parseFloat(item.lastPrice),
               changePct: parseFloat(item.priceChangePercent),
-              source: 'binance',
-            };
+            });
+          }
+          for (const s of cryptoSyms) {
+            const base = parseKrwCryptoBase(s.symbol);
+            const target = base ? `${base}USDT` : s.symbol;
+            const found = byBinance.get(target);
+            if (found) {
+              quotes[s.symbol] = {
+                symbol: s.symbol,
+                price: base ? Number((found.price * fxRate).toFixed(s.decimals)) : found.price,
+                changePct: found.changePct,
+                source: 'binance',
+              };
+            }
           }
         }
       }

@@ -53,12 +53,29 @@ export function loadWorkspace(): PersistedWorkspace {
       }
       return p;
     });
+    const rawWatchlist = Array.isArray(parsed.watchlist) && parsed.watchlist.length > 0 ? parsed.watchlist : def.watchlist;
+    const healedWatchlist = rawWatchlist.map(item => {
+      const upper = item.symbol.toUpperCase();
+      if ((upper.endsWith('KRW') || upper.startsWith('KRW-')) && upper !== 'USDKRW' && item.currency !== '₩') {
+        const base = upper.startsWith('KRW-') ? upper.slice(4) : upper.slice(0, -3);
+        return {
+          ...item,
+          symbol: `${base}KRW`,
+          name: `${base} (원화)`,
+          market: 'CRYPTO' as const,
+          basePrice: base === 'BTC' ? 140000000 : base === 'ETH' ? 4950000 : 150000,
+          decimals: 0,
+          currency: '₩',
+        };
+      }
+      return item;
+    });
     return {
       version: 1,
       layout: parsed.layout || def.layout,
       activePaneId: parsed.activePaneId || def.activePaneId,
       panes: migratedPanes,
-      watchlist: Array.isArray(parsed.watchlist) && parsed.watchlist.length > 0 ? parsed.watchlist : def.watchlist,
+      watchlist: healedWatchlist,
       settings: { ...def.settings, ...(parsed.settings || {}) },
     };
   } catch {

@@ -37,6 +37,7 @@ import {
 import {
   fetchMarketBars,
   fetchOlderMarketBars,
+  getUnitLabel,
   resolveSymbolInfo,
   subscribeBinanceKline,
 } from '../lib/marketData';
@@ -120,6 +121,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
   const displayBarsRef = useRef<BarData[]>([]);
   const barMapRef = useRef<Map<number, BarData>>(new Map());
   const sourceRef = useRef<'binance' | 'proxy' | 'sim'>('sim');
+  const fxRateRef = useRef<number>(1);
   const hasInitialRangeRef = useRef(false);
   const loadingOlderRef = useRef(false);
   const hasMoreHistoryRef = useRef(true);
@@ -138,6 +140,8 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     [pane.symbol, watchlist]
   );
 
+  const unitLabel = useMemo(() => getUnitLabel(symbolInfo), [symbolInfo]);
+
   const tfLabel = useMemo(
     () => TIMEFRAMES.find(t => t.id === pane.timeframe)?.label ?? pane.timeframe,
     [pane.timeframe]
@@ -145,11 +149,11 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
 
   const formatPrice = useCallback(
     (v: number) =>
-      v.toLocaleString('en-US', {
+      `${symbolInfo.currency}${v.toLocaleString('en-US', {
         minimumFractionDigits: symbolInfo.decimals,
         maximumFractionDigits: symbolInfo.decimals,
-      }),
-    [symbolInfo.decimals]
+      })}`,
+    [symbolInfo.currency, symbolInfo.decimals]
   );
 
   // Helper: sync all series data in-place WITHOUT recreating the chart or resetting zoom
@@ -290,7 +294,8 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         symbolInfo,
         pane.timeframe,
         oldest,
-        sourceRef.current
+        sourceRef.current,
+        fxRateRef.current
       );
       if (!older.length) {
         hasMoreHistoryRef.current = false;
@@ -328,6 +333,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       if (cancelled) return;
       rawBarsRef.current = res.bars;
       sourceRef.current = res.source;
+      fxRateRef.current = res.fxRate ?? 1;
       if (res.source === 'proxy') {
         hasMoreHistoryRef.current = false;
       }
@@ -336,23 +342,29 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       setLoading(false);
 
       if (res.source === 'binance' && pane.timeframe !== '1Y') {
-        unsubWs = subscribeBinanceKline(symbolInfo.symbol, pane.timeframe, liveBar => {
-          if (cancelled) return;
-          const prev = rawBarsRef.current;
-          if (!prev.length) return;
-          const last = prev[prev.length - 1];
-          let next: BarData[];
-          if (liveBar.time === last.time) {
-            next = [...prev.slice(0, -1), liveBar];
-          } else if (liveBar.time > last.time) {
-            next = [...prev, liveBar];
-          } else {
-            return;
-          }
-          rawBarsRef.current = next;
-          setBars(next);
-          setHud(h => ({ ...h, bar: liveBar }));
-        });
+        unsubWs = subscribeBinanceKline(
+          symbolInfo.symbol,
+          pane.timeframe,
+          liveBar => {
+            if (cancelled) return;
+            const prev = rawBarsRef.current;
+            if (!prev.length) return;
+            const last = prev[prev.length - 1];
+            let next: BarData[];
+            if (liveBar.time === last.time) {
+              next = [...prev.slice(0, -1), liveBar];
+            } else if (liveBar.time > last.time) {
+              next = [...prev, liveBar];
+            } else {
+              return;
+            }
+            rawBarsRef.current = next;
+            setBars(next);
+            setHud(h => ({ ...h, bar: liveBar }));
+          },
+          fxRateRef.current,
+          symbolInfo.decimals
+        );
       }
     });
 
@@ -401,10 +413,20 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
 
     chartRef.current = chart;
 
-    // --- MAIN PRICE SERIES (Pane 0) ---
+    // --- MAIN PRICE SERIES (Pane 0) with explicit currency priceFormat ---
+    const mainPriceFormat = {
+      type: 'custom' as const,
+      minMove: Math.pow(10, -symbolInfo.decimals),
+      formatter: (price: number) => formatPrice(price),
+    };
+
     let mainSeries: ISeriesApi<SeriesType>;
     if (pane.candleType === 'line') {
-      mainSeries = chart.addSeries(LineSeries, { color: '#3b82f6', lineWidth: 2 }, 0);
+      mainSeries = chart.addSeries(
+        LineSeries,
+        { color: '#3b82f6', lineWidth: 2, priceFormat: mainPriceFormat },
+        0
+      );
     } else if (pane.candleType === 'area') {
       mainSeries = chart.addSeries(
         AreaSeries,
@@ -413,6 +435,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           topColor: 'rgba(59,130,246,0.32)',
           bottomColor: 'rgba(59,130,246,0.02)',
           lineWidth: 2,
+          priceFormat: mainPriceFormat,
         },
         0
       );
@@ -425,6 +448,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           borderVisible: false,
           wickUpColor: '#22c55e',
           wickDownColor: '#ef4444',
+          priceFormat: mainPriceFormat,
         },
         0
       );
@@ -564,7 +588,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       chartRef.current = null;
       managedRef.current = null;
     };
-  }, [pane.symbol, pane.timeframe, pane.candleType, pane.indicators, theme, syncSeriesData, triggerLoadOlder]);
+  }, [pane.symbol, pane.timeframe, pane.candleType, pane.indicators, theme, formatPrice, symbolInfo.decimals, syncSeriesData, triggerLoadOlder]);
 
   // 3. In-place data update when bars change (live tick OR historical backfill)
   useEffect(() => {
@@ -744,6 +768,15 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       <div className="pointer-events-none absolute top-2 left-2.5 z-20 flex flex-col gap-0.5 max-w-[calc(100%-90px)]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums">
           <span className="font-bold text-sm">{symbolInfo.symbol}</span>
+          <span
+            className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+              symbolInfo.currency === '₩'
+                ? 'bg-violet-500/20 text-violet-400'
+                : 'bg-sky-500/20 text-sky-400'
+            }`}
+          >
+            {unitLabel}
+          </span>
           <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-400">
             {tfLabel}
           </span>
