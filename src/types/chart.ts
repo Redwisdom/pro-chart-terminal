@@ -38,7 +38,7 @@ export interface BarData {
   volume: number;
 }
 
-export type IndicatorType = 'SMA' | 'EMA' | 'BB' | 'VWAP' | 'VOL' | 'RSI' | 'MACD' | 'CRS' | 'CUSTOM';
+export type IndicatorType = 'SMA' | 'SMMA' | 'EMA' | 'BB' | 'VWAP' | 'VOL' | 'RSI' | 'MACD' | 'CRS' | 'CUSTOM';
 
 export interface IndicatorConfig {
   id: string;

@@ -71,6 +71,34 @@ export function calcEMA(values: (number | null)[], period: number): (number | nu
   return out;
 }
 
+/**
+ * Smoothed Moving Average (SMMA / Wilder's RMA) — 1:1 match with TradingView ta.rma()
+ */
+export function calcSMMA(values: (number | null)[], period: number): (number | null)[] {
+  const p = Math.max(1, Math.floor(period));
+  const out: (number | null)[] = new Array(values.length).fill(null);
+  let rma: number | null = null;
+  let seedSum = 0;
+  let seedCount = 0;
+
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v == null || !isFinite(v)) continue;
+    if (rma === null) {
+      seedSum += v;
+      seedCount++;
+      if (seedCount === p) {
+        rma = seedSum / p;
+        out[i] = rma;
+      }
+    } else {
+      rma = (rma * (p - 1) + v) / p;
+      out[i] = rma;
+    }
+  }
+  return out;
+}
+
 export function calcStdev(values: (number | null)[], period: number): (number | null)[] {
   const p = Math.max(1, Math.floor(period));
   const mean = calcSMA(values, p);
@@ -385,6 +413,10 @@ export function evaluateCustomFormula(
         case 'ema':
           if (args.length < 2) throw new Error('ema(series, period) 인자가 2개 필요합니다.');
           return calcEMA(args[0], scalar(args[1], 14));
+        case 'smma':
+        case 'rma':
+          if (args.length < 2) throw new Error('smma(series, period) 인자가 2개 필요합니다.');
+          return calcSMMA(args[0], scalar(args[1], 7));
         case 'rsi':
           if (args.length < 2) throw new Error('rsi(series, period) 인자가 2개 필요합니다.');
           return calcRSI(args[0], scalar(args[1], 14));

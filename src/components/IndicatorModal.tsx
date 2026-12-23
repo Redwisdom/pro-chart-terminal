@@ -11,10 +11,20 @@ interface IndicatorModalProps {
   onChange: (next: IndicatorConfig[]) => void;
 }
 
+type MaKind = 'SMA' | 'SMMA' | 'EMA';
+
+const MA_TYPE_LABELS: Record<MaKind, string> = {
+  SMA: '일반 (SMA)',
+  SMMA: 'SMMA',
+  EMA: 'EMA',
+};
+
+const MA_COLORS = ['#10b981', '#f59e0b', '#3b82f6', '#a855f7', '#06b6d4', '#ec4899'];
+
 const FORMULA_PRESETS = [
   { label: '이격도 20 (%)', name: 'Disparity 20', formula: '(close - sma(close, 20)) / sma(close, 20) * 100', overlay: false, color: '#22c55e' },
   { label: 'EMA 스프레드 (9-21)', name: 'EMA Spread', formula: 'ema(close, 9) - ema(close, 21)', overlay: false, color: '#f59e0b' },
-  { label: '중간가 이동평균 (HLC3)', name: 'HLC3 SMA 14', formula: 'sma(hlc3, 14)', overlay: true, color: '#ec4899' },
+  { label: 'SMMA 7 (Wilder)', name: 'SMMA 7', formula: 'smma(close, 7)', overlay: true, color: '#10b981' },
   { label: '20봉 고가 돌파선', name: 'Donchian High 20', formula: 'highest(high, 20)', overlay: true, color: '#06b6d4' },
 ];
 
@@ -27,6 +37,12 @@ const SAMPLE_BARS = Array.from({ length: 40 }, (_, i) => ({
   volume: 1000,
 }));
 
+function formatMaName(type: MaKind, period: number): string {
+  if (type === 'SMMA') return `SMMA ${period}`;
+  if (type === 'EMA') return `EMA ${period}`;
+  return `MA ${period}`;
+}
+
 export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   open,
   theme,
@@ -34,6 +50,10 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   onClose,
   onChange,
 }) => {
+  const [newMaType, setNewMaType] = useState<MaKind>('SMMA');
+  const [newMaPeriod, setNewMaPeriod] = useState<number>(7);
+  const [newMaColor, setNewMaColor] = useState<string>('#10b981');
+
   const [customName, setCustomName] = useState('My Formula');
   const [customFormula, setCustomFormula] = useState('(close - sma(close, 20)) / sma(close, 20) * 100');
   const [customOverlay, setCustomOverlay] = useState(false);
@@ -51,21 +71,29 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   };
 
   const updatePeriod = (id: string, val: number) => {
-    const p = Math.max(2, Math.min(500, val || 14));
+    const p = Math.max(1, Math.min(500, val || 7));
     onChange(
       indicators.map(i => {
         if (i.id !== id) return i;
         const nextName =
-          i.type === 'SMA'
-            ? `MA ${p}`
-            : i.type === 'EMA'
-            ? `EMA ${p}`
+          i.type === 'SMA' || i.type === 'SMMA' || i.type === 'EMA'
+            ? formatMaName(i.type, p)
             : i.type === 'RSI'
             ? `RSI (${p})`
             : i.type === 'CRS'
             ? `CRS (${p}, ${i.signal ?? 90})`
             : i.name;
         return { ...i, period: p, name: nextName };
+      })
+    );
+  };
+
+  const updateMaType = (id: string, nextType: MaKind) => {
+    onChange(
+      indicators.map(i => {
+        if (i.id !== id) return i;
+        const p = i.period ?? 20;
+        return { ...i, type: nextType, name: formatMaName(nextType, p) };
       })
     );
   };
@@ -86,21 +114,23 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   };
 
   const addCustomMA = () => {
-    const colors = ['#f59e0b', '#3b82f6', '#a855f7', '#06b6d4', '#ec4899', '#10b981'];
-    const id = `ma_${Date.now()}`;
+    const p = Math.max(1, Math.min(500, newMaPeriod || 7));
+    const id = `${newMaType.toLowerCase()}_${Date.now()}`;
     onChange([
       {
         id,
-        type: 'SMA',
-        name: 'MA 120',
-        period: 120,
+        type: newMaType,
+        name: formatMaName(newMaType, p),
+        period: p,
         overlay: true,
         enabled: true,
-        color: colors[indicators.length % colors.length],
+        color: newMaColor,
         custom: true,
       },
       ...indicators,
     ]);
+    // Rotate next suggested color for convenience
+    setNewMaColor(MA_COLORS[(indicators.length + 1) % MA_COLORS.length]);
   };
 
   const addCustomFormula = () => {
@@ -125,6 +155,9 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
     ]);
   };
 
+  const isMaType = (t: IndicatorConfig['type']): t is MaKind =>
+    t === 'SMA' || t === 'SMMA' || t === 'EMA';
+
   const renderRow = (ind: IndicatorConfig) => (
     <div
       key={ind.id}
@@ -148,14 +181,28 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
         </div>
       </label>
 
-      <div className="flex items-center gap-2 shrink-0">
-        {(ind.type === 'SMA' || ind.type === 'EMA' || ind.type === 'RSI') && (
+      <div className="flex items-center gap-1.5 shrink-0">
+        {isMaType(ind.type) && (
+          <select
+            value={ind.type}
+            onChange={e => updateMaType(ind.id, e.target.value as MaKind)}
+            title="이동평균 종류"
+            className={`px-1.5 py-0.5 rounded border text-[11px] cursor-pointer ${
+              isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+            }`}
+          >
+            <option value="SMA">일반</option>
+            <option value="SMMA">SMMA</option>
+            <option value="EMA">EMA</option>
+          </select>
+        )}
+        {(isMaType(ind.type) || ind.type === 'RSI') && (
           <label className="flex items-center gap-1 text-[11px] text-slate-400">
             기간
             <input
               type="number"
-              min={2}
-              max={300}
+              min={1}
+              max={500}
               value={ind.period ?? 14}
               onChange={e => updatePeriod(ind.id, parseInt(e.target.value, 10))}
               className={`w-14 px-1.5 py-0.5 rounded border font-mono text-xs ${
@@ -210,10 +257,10 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
   return (
     <div
       onClick={e => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-12 px-3"
+      className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-10 sm:pt-12 px-3"
     >
       <div
-        className={`w-full max-w-xl rounded-lg border shadow-2xl overflow-hidden flex flex-col max-h-[85vh] ${
+        className={`w-full max-w-xl rounded-lg border shadow-2xl overflow-hidden flex flex-col max-h-[85dvh] ${
           isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
         }`}
       >
@@ -231,31 +278,72 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
 
         <div className="p-4 overflow-y-auto space-y-5 flex-1">
           {/* 1. Overlay Indicators */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold text-blue-400">1. 차트 오버랩 지표 (메인 캔들과 겹침)</h3>
-              <button
-                onClick={addCustomMA}
-                className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border border-slate-700 hover:border-blue-500 transition"
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-bold text-blue-500">1. 차트 오버랩 지표 (메인 캔들과 겹침)</h3>
+
+            {/* Add MA Bar (일반 SMA / SMMA / EMA) */}
+            <div
+              className={`flex flex-wrap items-center gap-2 p-2.5 rounded-lg border ${
+                isDark ? 'bg-[#0b0e14] border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <select
+                value={newMaType}
+                onChange={e => setNewMaType(e.target.value as MaKind)}
+                className={`px-2 py-1 rounded border text-xs font-medium cursor-pointer ${
+                  isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+                }`}
               >
-                <Plus className="w-3 h-3" /> MA 추가
+                {(Object.keys(MA_TYPE_LABELS) as MaKind[]).map(k => (
+                  <option key={k} value={k}>
+                    {MA_TYPE_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1 text-[11px] text-slate-400">
+                기간
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={newMaPeriod}
+                  onChange={e => setNewMaPeriod(parseInt(e.target.value, 10) || 1)}
+                  className={`w-16 px-2 py-1 rounded border font-mono text-xs ${
+                    isDark ? 'bg-[#111622] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+              </label>
+              <input
+                type="color"
+                value={newMaColor}
+                onChange={e => setNewMaColor(e.target.value)}
+                title="선 색상"
+                className="w-7 h-7 rounded border border-slate-600 bg-transparent cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={addCustomMA}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs ml-auto transition"
+              >
+                <Plus className="w-3.5 h-3.5" /> MA 추가
               </button>
             </div>
+
             <div className="space-y-1.5">{overlayInds.map(renderRow)}</div>
           </div>
 
           {/* 2. Sub-Pane Indicators */}
           <div className={`pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-            <h3 className="text-xs font-bold text-blue-400 mb-2">2. 전문 지표 영역 (하단 독립 패널)</h3>
+            <h3 className="text-xs font-bold text-blue-500 mb-2">2. 전문 지표 영역 (하단 독립 패널)</h3>
             <div className="space-y-1.5">{paneInds.map(renderRow)}</div>
           </div>
 
           {/* 3. Custom Formula Builder */}
           <div className={`pt-3 border-t space-y-2.5 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-emerald-400">3. 사용자 커스텀 수식 지표 추가</h3>
-              <span className="text-[10px] text-slate-400 font-mono">
-                sma · ema · rsi · stdev · highest · lowest · shift
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-emerald-500">3. 사용자 커스텀 수식 지표 추가</h3>
+              <span className="text-[10px] text-slate-400 font-mono truncate">
+                sma · smma · ema · rsi · crs · stdev
               </span>
             </div>
 

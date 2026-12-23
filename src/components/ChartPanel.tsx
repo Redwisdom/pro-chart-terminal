@@ -30,6 +30,7 @@ import {
   calcMACD,
   calcRSI,
   calcSMA,
+  calcSMMA,
   calcVWAP,
   computeHeikinAshi,
   evaluateCustomFormula,
@@ -209,6 +210,8 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       for (const { ind, series } of managed.overlays.values()) {
         if (ind.type === 'SMA') {
           series[0]?.setData(toLineData(calcSMA(closes, ind.period ?? 20)));
+        } else if (ind.type === 'SMMA') {
+          series[0]?.setData(toLineData(calcSMMA(closes, ind.period ?? 7)));
         } else if (ind.type === 'EMA') {
           series[0]?.setData(toLineData(calcEMA(closes, ind.period ?? 12)));
         } else if (ind.type === 'VWAP') {
@@ -473,7 +476,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           scaleMargins: { top: 0.82, bottom: 0 },
         });
         managed.vol = volSeries;
-      } else if (ind.type === 'SMA' || ind.type === 'EMA' || ind.type === 'VWAP' || ind.type === 'CUSTOM') {
+      } else if (ind.type === 'SMA' || ind.type === 'SMMA' || ind.type === 'EMA' || ind.type === 'VWAP' || ind.type === 'CUSTOM') {
         const s = chart.addSeries(
           LineSeries,
           {
