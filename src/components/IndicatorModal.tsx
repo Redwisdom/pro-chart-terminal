@@ -185,7 +185,7 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
       ind.type === 'S1'
         ? '메인 차트 오버랩 · SMMA(7) / MA(50) + ATR 횡보 밴드 + 롱/숏/청산 마커'
         : ind.type === 'CRS'
-        ? '하단 CRS(365, 90) 패널 + 메인 차트 매수/숏/청산 마커 (S2 & 하이브리드 A/B/C)'
+        ? '메인 차트 배경 · 롱은 연녹색, 숏은 분홍색, 청산 후에는 기본색'
         : '하단 4 Stochastics 5선 리본(K676 · D19/38/156/500) + 메인 차트 마커';
 
     return (

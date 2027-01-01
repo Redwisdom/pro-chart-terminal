@@ -1,3 +1,4 @@
+import { createCrsBackground } from '../lib/crsBackground';
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   AreaSeries,
@@ -98,6 +99,7 @@ interface ManagedSeries {
         signal: ISeriesApi<'Line'>;
       };
       crs?: {
+        background: ReturnType<typeof createCrsBackground>;
         main: ISeriesApi<'Line'>;
         signal: ISeriesApi<'Line'>;
       };
@@ -301,6 +303,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
             ind.period ?? 365,
             ind.signal ?? 90
           );
+          entry.crs.background.setHoldings(s2.holdings);
           entry.crs.main.setData(toLineData(s2.crs));
           entry.crs.signal.setData(toLineData(s2.signal));
           allSignals.push(...s2.signals);
@@ -637,7 +640,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         mainLine.createPriceLine({ price: 0, color: 'rgba(148,163,184,0.60)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '0' });
         mainLine.createPriceLine({ price: -25, color: 'rgba(239,68,68,0.30)', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '-25' });
         mainLine.createPriceLine({ price: -50, color: 'rgba(239,68,68,0.65)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '-50' });
-        managed.subPanes.set(ind.id, { ind, crs: { main: mainLine, signal: sigLine } });
+        const background = createCrsBackground(chart.timeScale(), isDark);
+        mainSeries.attachPrimitive(background);
+        managed.subPanes.set(ind.id, { ind, crs: { main: mainLine, signal: sigLine, background } });
       } else if (ind.type === 'S4') {
         const k1 = chart.addSeries(LineSeries, { color: '#2563eb', lineWidth: 1, priceLineVisible: false, title: 'K1(676)' }, pIdx);
         const d1 = chart.addSeries(LineSeries, { color: '#22c55e', lineWidth: 2, priceLineVisible: false, title: 'D1(156)' }, pIdx);

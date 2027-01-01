@@ -218,7 +218,14 @@ export const S2_PRESET_LABELS: Record<S2Preset, string> = {
   view_only: '지표만 보기 (시그널 끔)',
 };
 
+export interface CrsHolding {
+  from: number;
+  to: number; // exclusive bar index
+  side: 'long' | 'short';
+}
+
 export interface S2Result {
+  holdings: CrsHolding[];
   crs: (number | null)[];
   signal: (number | null)[];
   signals: StrategySignalEvent[];
@@ -236,8 +243,9 @@ export function computeS2Strategy(
   const { crs, signal } = calcCRS(closes, crsLen, crsAvgLen);
 
   const signals: StrategySignalEvent[] = [];
+  const holdings: CrsHolding[] = [];
   if (preset === 'view_only') {
-    return { crs, signal, signals, status: null };
+    return { crs, signal, signals, holdings, status: null };
   }
 
   const smma = calcSMMA(closes, 7);
@@ -295,6 +303,12 @@ export function computeS2Strategy(
       else if (shortCond && allowShort) pos = -1;
     }
 
+    // A reversal can change sides directly without a separate exit event.
+    if (pos !== prevPos) {
+      if (prevPos !== 0) holdings[holdings.length - 1].to = i;
+      if (pos !== 0) holdings.push({ from: i, to: bars.length, side: pos === 1 ? 'long' : 'short' });
+    }
+
     if (prevPos === 0 && pos === 1) {
       signals.push({ time: bars[i].time, kind: 'long', label: 'S2 매수', color: '#059669' });
     } else if (prevPos === 0 && pos === -1) {
@@ -307,6 +321,7 @@ export function computeS2Strategy(
   const lastCr = crs[bars.length - 1];
   return {
     crs,
+    holdings,
     signal,
     signals,
     status: {

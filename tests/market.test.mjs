@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import worker from '../cloudflare-worker/worker.js';
 
 const server = await createServer({configFile:false, optimizeDeps:{noDiscovery:true}, server:{middlewareMode:true, hmr:false}});
-const {computeS4Strategy} = await server.ssrLoadModule('/src/lib/strategies.ts');
+const {computeS4Strategy,computeS2Strategy} = await server.ssrLoadModule('/src/lib/strategies.ts');
 const {resolveSymbolInfo, fetchMarketBars, fetchOlderMarketBars, fetchWatchlistQuotes} =
   await server.ssrLoadModule('/src/lib/marketData.ts');
 await server.close();
@@ -108,4 +108,17 @@ test('S4 preserves full periods and exposes fast lines before D4', () => {
   for (const [line,count] of [[s4.k1,676],[s4.d3,694],[s4.d2,713],[s4.d1,831],[s4.d4,1175]]) {
     assert.equal(line.findIndex(value=>value!==null),count-1);
   }
+});
+
+test('CRS shades actual holdings including same-bar reversals and open positions', () => {
+  const bars = [...Array(60).fill(100), 110, 115, 80, 75, 120].map((close,time) =>
+    ({time,close,open:close,high:close,low:close,volume:1}));
+  const run = (preset,short) => computeS2Strategy(bars,preset,short,4,2).holdings;
+  assert.deepEqual(run('s2_only',true), [
+    {from:60,to:62,side:'long'}, {from:62,to:64,side:'short'}, {from:64,to:65,side:'long'}
+  ]);
+  assert.deepEqual(run('s2_only',false), [
+    {from:60,to:62,side:'long'}, {from:64,to:65,side:'long'}
+  ]);
+  assert.deepEqual(run('view_only',true),[]);
 });
