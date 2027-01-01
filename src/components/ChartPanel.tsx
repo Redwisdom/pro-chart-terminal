@@ -146,6 +146,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
   const sourceRef = useRef<FetchBarsResult['source']>('offline');
   const generation = useRef(0);
   const hasInitialRangeRef = useRef(false);
+  const retryAfter = useRef(0);
+  const [historyError, setHistoryError] = useState(false);
+  const s4Enabled = pane.indicators.some(i => i.type === 'S4' && i.enabled);
   const loadingOlderRef = useRef(false);
   const hasMoreHistoryRef = useRef(true);
   const pendingPrependShiftRef = useRef(0);
@@ -164,6 +167,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     [pane.symbol, watchlist]
   );
 
+  const s4Stock = s4Enabled && symbolInfo.market !== 'CRYPTO';
   const unitLabel = useMemo(() => getUnitLabel(symbolInfo), [symbolInfo]);
 
   const tfLabel = useMemo(
@@ -355,10 +359,11 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
   // Load older historical bars when user scrolls/zooms near left edge
   const triggerLoadOlder = useCallback(async () => {
     if (
+      Date.now() < retryAfter.current ||
       loadingOlderRef.current ||
       !hasMoreHistoryRef.current ||
       rawBarsRef.current.length === 0 ||
-      rawBarsRef.current.length >= MAX_HISTORY_BARS
+      (sourceRef.current !== 'proxy' && rawBarsRef.current.length >= MAX_HISTORY_BARS)
     ) {
       return;
     }
@@ -375,6 +380,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         proxyUrl
       );
       if (token !== generation.current) return;
+      setHistoryError(false);
       if (!older.length) {
         hasMoreHistoryRef.current = false;
       } else {
@@ -386,9 +392,14 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         } else {
           const merged = [...freshOlder, ...rawBarsRef.current];
           rawBarsRef.current = merged;
-          pendingPrependShiftRef.current = freshOlder.length;
+          pendingPrependShiftRef.current += freshOlder.length;
           setBars(merged);
         }
+      }
+    } catch {
+      if (token === generation.current) {
+        retryAfter.current = Date.now() + 10000;
+        setHistoryError(true);
       }
     } finally {
       if (token !== generation.current) return;
@@ -409,6 +420,8 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     pendingPrependShiftRef.current = 0;
 
     generation.current++;
+    retryAfter.current = 0;
+    setHistoryError(false);
     setLoadingOlder(false);
     rawBarsRef.current = [];
     setBars([]);
@@ -425,10 +438,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       }
       const prev = rawBarsRef.current;
       const korean = res.source === 'upbit' || res.source === 'bithumb';
-      const next = korean ? [...prev.filter(b => b.time < res.bars[0].time), ...res.bars] : res.bars;
+      const next = korean || res.source === 'proxy' ? [...prev.filter(b => b.time < res.bars[0].time), ...res.bars] : res.bars;
       rawBarsRef.current = next;
       sourceRef.current = res.source;
-      if (res.source === 'proxy') hasMoreHistoryRef.current = false;
       setBars(next);
       setHud({bar: next[next.length - 1], source: res.source, note: res.note});
 
@@ -462,6 +474,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
 
     return () => {
       cancelled = true;
+      generation.current++;
       window.clearTimeout(timer);
       if (unsubWs) unsubWs();
     };
@@ -676,7 +689,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     // Visible range change -> sync SVG drawings + auto-load older candles near left edge
     const onRangeChange = (range: { from: number; to: number } | null) => {
       setRenderTick(t => t + 1);
-      if (range && range.from < 25) {
+      if (range && range.from < (s4Stock ? 1200 : 25)) {
         triggerLoadOlder();
       }
     };
@@ -699,7 +712,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       chartRef.current = null;
       managedRef.current = null;
     };
-  }, [proxyUrl, pane.symbol, pane.timeframe, pane.candleType, pane.indicators, theme, formatPrice, symbolInfo.decimals, syncSeriesData, triggerLoadOlder]);
+  }, [s4Stock, proxyUrl, pane.symbol, pane.timeframe, pane.candleType, pane.indicators, theme, formatPrice, symbolInfo.decimals, syncSeriesData, triggerLoadOlder]);
 
   // 3. In-place data update when bars change (live tick OR historical backfill)
   useEffect(() => {
@@ -709,12 +722,13 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     const shouldInitRange = !hasInitialRangeRef.current;
     syncSeriesData(bars, shouldInitRange, shift);
 
-    // S4 (4 Stochastics) needs K=676 + D4=500 = 1,176 bars to warm up D4 macro line
-    const s4Enabled = pane.indicators.some(i => i.type === 'S4' && i.enabled);
-    if (s4Enabled && bars.length < 1300 && hasMoreHistoryRef.current && !loadingOlderRef.current) {
+    if (bars !== rawBarsRef.current) return;
+    // Warm up all available stock history so D4 starts as far back as possible.
+    const left = chartRef.current?.timeScale().getVisibleLogicalRange()?.from;
+    if (s4Stock || (s4Enabled && bars.length < 1300) || (left != null && left < 25)) {
       triggerLoadOlder();
     }
-  }, [bars, pane.indicators, syncSeriesData, triggerLoadOlder]);
+  }, [bars, s4Enabled, s4Stock, pane.indicators, syncSeriesData, triggerLoadOlder]);
 
   // 4. Drawing overlay pointer handlers
   const coordsToPoint = (e: React.MouseEvent<SVGSVGElement>): DrawingPoint | null => {
@@ -1055,6 +1069,12 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
                 {b.tag}: {b.pos} ({b.detail})
               </span>
             ))}
+          </div>
+        )}
+        {historyError && <div className="text-[10px] text-amber-400">과거 시세 조회 실패 · 다시 시도합니다</div>}
+        {s4Stock && bars.length > 0 && bars.length < 1175 && (
+          <div className="text-[10px] text-amber-400">
+            S4 {bars.length < 676 ? 'K선은 676봉부터' : '일부 선 표시'} · D4까지 {1175 - bars.length}봉 부족
           </div>
         )}
         {hud.note && <div className="text-[10px] text-amber-400/90">{hud.note}</div>}

@@ -59,8 +59,23 @@ export default {
       }
 
       const params = new URLSearchParams({interval, range, includePrePost:'false'});
+      const dated = url.searchParams.has('period1') || url.searchParams.has('period2');
+      if (dated) {
+        const start = url.searchParams.get('period1') || '';
+        const end = url.searchParams.get('period2') || '';
+        const days = interval === '1m' ? 8 : ['60m','1h'].includes(interval) ? 730 :
+          interval.endsWith('m') ? 60 : 366 * 150;
+        if (!/^-?\d{1,10}$/.test(start) || !/^-?\d{1,10}$/.test(end) ||
+            +start < -2208988800 || +end > Date.now()/1000 + 300 ||
+            +end <= +start || +end - +start > days * 86400) {
+          return Response.json({error:'Invalid date window'}, {status:400, headers});
+        }
+        params.delete('range');
+        params.set('period1', start);
+        params.set('period2', end);
+      }
       const path = '/v8/finance/chart/' + encodeURIComponent(symbol) + '?' + params;
-      return forward(['https://query1.finance.yahoo.com' + path, 'https://query2.finance.yahoo.com' + path], headers, true);
+      return forward(['https://query1.finance.yahoo.com' + path, 'https://query2.finance.yahoo.com' + path], headers, true, dated);
     }
 
     const match = url.pathname.match(/^\/api\/(upbit|bithumb)\/(ticker|candles\/(?:minutes\/(?:1|5|15|30|60|240)|days|weeks|months))$/);
@@ -79,7 +94,7 @@ export default {
   },
 };
 
-async function forward(urls, headers, yahoo) {
+async function forward(urls, headers, yahoo, dated = false) {
   for (const url of urls) {
     try {
       const response = await fetch(url, {
@@ -87,8 +102,15 @@ async function forward(urls, headers, yahoo) {
         headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', Accept: 'application/json' },
         cf: { cacheEverything:true, cacheTtlByStatus: {'200-299': yahoo ? 15 : 5, '400-599': -1} },
       });
+      if (dated && response.status === 422) {
+        const message = (await response.json())?.chart?.error?.description || '';
+        if (/no data found for this date range/i.test(message))
+          return Response.json({empty:true}, {headers});
+      }
       if (!response.ok) continue;
       const data = await response.json();
+      if (dated && data?.chart?.result?.[0]?.meta && !data.chart.result[0].timestamp?.length)
+        return Response.json({empty:true}, {headers});
       if (yahoo ? !data?.chart?.result?.[0]?.timestamp?.length : !Array.isArray(data)) continue;
       return Response.json(data, {headers: {...headers, 'Cache-Control':'no-store'}});
     } catch {

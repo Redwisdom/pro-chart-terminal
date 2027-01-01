@@ -193,64 +193,89 @@ export function subscribeBinanceKline(
 // =========================================================================
 // YAHOO FINANCE VIA CLOUDFLARE WORKER PROXY (US & KR STOCKS)
 // =========================================================================
-function mapYahooParams(tfId: TimeframeId): { interval: string; range: string; aggregate?: '4h' | '12h' | '1Y' } {
-  switch (tfId) {
-    case '1m': return { interval: '1m', range: '5d' };
-    case '5m': return { interval: '5m', range: '1mo' };
-    case '15m': return { interval: '15m', range: '1mo' };
-    case '30m': return { interval: '30m', range: '1mo' };
-    case '1h': return { interval: '60m', range: '1y' };
-    case '4h': return { interval: '60m', range: '1y', aggregate: '4h' };
-    case '12h': return { interval: '60m', range: '1y', aggregate: '12h' };
-    case '1d': return { interval: '1d', range: '10y' };
-    case '1w': return { interval: '1wk', range: '10y' };
-    case '1M': return { interval: '1mo', range: '10y' };
-    case '1Y': return { interval: '1mo', range: '10y', aggregate: '1Y' };
-  }
+const DAY = 86400;
+const firstYear = -2208988800; // 1900-01-01
+// A complete page reaches the provider limit even if its first day was a holiday.
+const historyEnds = new WeakSet<BarData>();
+const historyCache = new Map<string, {expires: number; bars: BarData[]}>();
+
+function stockWindow(tf: TimeframeId, before?: number) {
+  const now = Math.floor(Date.now() / 1000);
+  const end = before ?? now;
+  const day = Math.floor(end / DAY) * DAY;
+  const minute = tf.endsWith('m');
+  const hourly = tf.endsWith('h');
+  const interval = minute ? tf : hourly ? '60m' : '1d';
+  // Start at UTC midnight to keep both KRX and US sessions together.
+  const limit = tf === '1m' ? 30 : minute ? 60 : hourly ? 730 : 0;
+  const floor = limit ? now - limit * DAY + 120 : firstYear;
+  let start = tf === '1m' ? day - 7 * DAY :
+    before !== undefined ? floor : minute ? day - 30 * DAY : hourly ? day - 365 * DAY :
+    Date.UTC(new Date(now * 1000).getUTCFullYear() - 10, 0, 1) / 1000;
+  if (tf === '1w' && before === undefined) start -= ((new Date(start*1000).getUTCDay()+6)%7)*DAY;
+  return {interval, start:Math.max(start, floor), end, floor};
 }
 
-async function fetchYahooViaProxy(
-  proxyUrl: string,
-  symbol: string,
-  tfId: TimeframeId
-): Promise<BarData[] | null> {
-  const cleanProxy = proxyUrl.trim().replace(/\/+$/, '');
-
-  const params = mapYahooParams(tfId);
-  const url = `${cleanProxy}/api/yahoo/chart?symbol=${encodeURIComponent(symbol)}&interval=${params.interval}&range=${params.range}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const result = json?.chart?.result?.[0];
-    const timestamps: number[] = result?.timestamp || [];
-    const quote = result?.indicators?.quote?.[0];
-    if (!timestamps.length || !quote) return null;
-
-    const bars: BarData[] = [];
-    for (let i = 0; i < timestamps.length; i++) {
-      const o = quote.open?.[i];
-      const h = quote.high?.[i];
-      const l = quote.low?.[i];
-      const c = quote.close?.[i];
-      const v = quote.volume?.[i] ?? 0;
-      if (![timestamps[i], o, h, l, c, v].every(Number.isFinite)) continue;
-      if (bars.length && timestamps[i] <= bars[bars.length - 1].time) continue;
-      bars.push({ time: timestamps[i], open: o, high: h, low: l, close: c, volume: v });
-    }
-    if (!bars.length) return null;
-
-    if (params.aggregate === '4h') return aggregateBarsBySeconds(bars, 14400);
-    if (params.aggregate === '12h') return aggregateBarsBySeconds(bars, 43200);
-    if (params.aggregate === '1Y') return aggregateBarsByYear(bars);
-    return bars;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+// Aggregate daily bars into calendar periods without Yahoo's automatic interval changes.
+// US and KR regular-session dates both coincide with the UTC date of the open.
+function groupStockBars(bars: BarData[], tf: TimeframeId) {
+  if (!['4h','12h','1w','1M','1Y'].includes(tf)) return bars;
+  const out: BarData[] = [];
+  let session = -Infinity;
+  for (const b of bars) {
+    const day = Math.floor(b.time / DAY) * DAY;
+    if (session < day) session = b.time;
+    const date = new Date(day * 1000);
+    const time = tf === '1w' ? day - ((date.getUTCDay()+6)%7)*DAY :
+      tf === '1M' || tf === '1Y' ? Date.UTC(date.getUTCFullYear(), tf === '1M' ? date.getUTCMonth() : 0, 1)/1000 :
+      tf === '4h' && b.time >= session + 14400 ? session + 14400 : session;
+    const last = out[out.length-1];
+    if (last?.time === time) {
+      last.high = Math.max(last.high,b.high);
+      last.low = Math.min(last.low,b.low);
+      last.close = b.close;
+      last.volume += b.volume;
+    } else out.push({...b,time});
   }
+  return out;
+}
+
+async function stockPage(proxy: string, symbol: string, tf: TimeframeId,
+  window: ReturnType<typeof stockWindow>, historical: boolean): Promise<BarData[]> {
+  const {interval,start,end} = window;
+  const params = new URLSearchParams({symbol,interval,period1:String(start),period2:String(end)});
+  const url = proxy.trim().replace(/\/+$/, '') + '/api/yahoo/chart?' + params;
+  const key = tf + url;
+  const cached = historyCache.get(key);
+  if (historical && cached && cached.expires > Date.now()) return cached.bars;
+  const json = await requestJson(url);
+  if (json.empty === true) return [];
+  const row = json.chart.result[0];
+  const q = row.indicators.quote[0];
+  const unique = new Map<number,BarData>();
+  for (const [i,time] of row.timestamp.entries()) {
+    const open=q.open[i], high=q.high[i], low=q.low[i], close=q.close[i], volume=q.volume?.[i] ?? 0;
+    if (![time,open,high,low,close,volume].every(Number.isFinite) || time < start || time >= end) continue;
+    unique.set(time,{time,open,high,low,close,volume});
+  }
+  const bars = groupStockBars([...unique.values()].sort((a,b)=>a.time-b.time),tf);
+  if (bars.length && (start === window.floor || row.meta?.firstTradeDate >= start)) historyEnds.add(bars[0]);
+  if (historical && bars.length) {
+    if (historyCache.size >= 24) historyCache.delete(historyCache.keys().next().value!);
+    historyCache.set(key,{bars,expires:Date.now()+15*60*1000});
+  }
+  return bars;
+}
+
+async function fetchYahooViaProxy(proxy: string, symbol: string, tf: TimeframeId, before?: number) {
+  let window = stockWindow(tf,before);
+  while (window.start < window.end) {
+    const bars = await stockPage(proxy,symbol,tf,window,before !== undefined);
+    if (bars.length || window.start === window.floor) return bars;
+    // A whole week can be empty during a holiday or trading suspension.
+    window = stockWindow(tf,window.start);
+  }
+  return [];
 }
 
 export async function fetchMarketBars(
@@ -267,7 +292,7 @@ export async function fetchMarketBars(
     const bars = await fetchBinanceBars(info.symbol, tfId);
     if (bars?.length) return { bars, source: 'binance' };
   } else {
-    const bars = await fetchYahooViaProxy(proxyUrl, info.symbol, tfId);
+    const bars = await fetchYahooViaProxy(proxyUrl, info.symbol, tfId).catch(() => null);
     if (bars?.length) return { bars, source: 'proxy', note: 'Yahoo Finance · 시세가 지연될 수 있습니다' };
   }
   return { bars: [], source: 'offline', note: !proxyUrl.trim() && info.market !== 'CRYPTO'
@@ -341,6 +366,8 @@ async function koreanBars(venue: Venue, base: string, tf: TimeframeId, proxy: st
 
 export async function fetchOlderMarketBars(info: SymbolInfo, tf: TimeframeId, oldest: BarData,
   source: FetchBarsResult['source'], proxy: string): Promise<BarData[]> {
+  if (source === 'proxy' && historyEnds.has(oldest)) return [];
+  if (source === 'proxy') return fetchYahooViaProxy(proxy, info.symbol, tf, oldest.time);
   if (tf === '1Y') return [];
   if (source === 'binance') return await fetchBinanceBars(info.symbol, tf, oldest.time * 1000 - 1) ?? [];
   const base = parseKrwCryptoBase(info.symbol);
