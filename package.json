@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "postbuild": "node tests/check-deployed-worker.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
