@@ -1,3 +1,4 @@
+import { marketProxy, defaultProxy } from '../lib/proxy';
 import React, { useRef, useState } from 'react';
 import { Download, Monitor, Moon, RotateCcw, Sun, Upload, X } from 'lucide-react';
 import type { AppSettings, PersistedWorkspace, ThemeMode } from '../types/chart';
@@ -37,15 +38,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSaveProxy = () => {
     onUpdateSettings({ proxyUrl: proxyInput.trim() });
-    setTestStatus('저장되었습니다. 미국/한국 주식 차트가 프록시를 통해 실데이터를 불러옵니다.');
+    setTestStatus('설정을 저장했습니다.');
   };
 
   const handleTestProxy = async () => {
-    const clean = proxyInput.trim().replace(/\/+$/, '');
-    if (!clean) {
-      setTestStatus('프록시 URL을 먼저 입력하세요.');
-      return;
-    }
+    const clean = marketProxy(proxyInput);
     setTestStatus('연결 테스트 중...');
     try {
       const res = await fetch(`${clean}/api/yahoo/chart?symbol=AAPL&interval=1d&range=5d`);
@@ -54,7 +51,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const price = json?.chart?.result?.[0]?.meta?.regularMarketPrice;
         if (!Number.isFinite(price)) throw new Error('Invalid price');
         setTestStatus(`연결 성공! (AAPL 현재가: $${price ?? 'OK'})`);
-        onUpdateSettings({ proxyUrl: clean });
+        onUpdateSettings({ proxyUrl: proxyInput.trim() });
       } else {
         setTestStatus(`연결 실패 (HTTP ${res.status})`);
       }
@@ -133,15 +130,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               미국/한국 주식 실데이터 프록시 (Cloudflare Workers URL)
             </label>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              업비트는 BTCKRW, 빗썸은 BITHUMB:BTCKRW로 검색하세요. GitHub Pages에서 미국·한국 주식 시세를
-              불러오려면 저장소의 <code className={isDark ? 'text-slate-300' : 'text-slate-700'}>cloudflare-worker/</code>를 배포한 URL을 입력하세요.
+              {defaultProxy ? '기본 시세 서버가 연결되어 있습니다. 다른 서버를 사용하려면 주소를 입력하세요.' : '로컬에서는 기본 서버를 사용합니다. GitHub Pages에서는 배포한 Worker 주소가 필요합니다.'}
             </p>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="url"
                 value={proxyInput}
                 onChange={e => setProxyInput(e.target.value)}
-                placeholder="https://prochart-proxy.your-name.workers.dev"
+                placeholder={defaultProxy || 'https://prochart-stock-proxy.example.workers.dev'}
                 className={`flex-1 px-2.5 py-1.5 rounded border font-mono text-xs ${
                   isDark ? 'bg-[#0b0e14] border-slate-700' : 'bg-white border-slate-300'
                 }`}

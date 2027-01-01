@@ -57,3 +57,14 @@ test('failures never produce invented candles or quotes', async t => {
   assert.deepEqual((await fetchMarketBars(stock,'1d',root)).bars,[]);
   assert.deepEqual(await fetchWatchlistQuotes([stock],root),{});
 });
+
+test('empty saved settings follow the deployment default, custom URLs take priority', async () => {
+  const vite = await createServer({configFile:false, optimizeDeps:{noDiscovery:true},
+    server:{middlewareMode:true, hmr:false},
+    define:{'import.meta.env.VITE_MARKET_PROXY_URL': JSON.stringify('https://default.example/')}});
+  try {
+    const {marketProxy} = await vite.ssrLoadModule('/src/lib/proxy.ts');
+    assert.equal(marketProxy('  '),'https://default.example');
+    assert.equal(marketProxy('https://custom.example/'),'https://custom.example');
+  } finally { await vite.close(); }
+});

@@ -1,3 +1,4 @@
+import { marketProxy } from './lib/proxy';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -85,7 +86,7 @@ export default function App() {
   const requestId = React.useRef(0);
   const refreshQuotes = useCallback(() => {
     const id = ++requestId.current;
-    fetchWatchlistQuotes(workspace.watchlist, workspace.settings.proxyUrl, partial => {
+    fetchWatchlistQuotes(workspace.watchlist, marketProxy(workspace.settings.proxyUrl), partial => {
       if (id === requestId.current) setQuotes(prev => ({...prev, ...partial}));
     }).then(data => {
       if (id === requestId.current) setQuotes(data);
@@ -475,7 +476,7 @@ export default function App() {
               isActive={pane.id === activePane.id}
               isMulti={visiblePaneCount > 1}
               theme={resolvedTheme}
-              proxyUrl={workspace.settings.proxyUrl}
+              proxyUrl={marketProxy(workspace.settings.proxyUrl)}
               watchlist={workspace.watchlist}
               activeTool={pane.id === activePane.id ? activeTool : 'crosshair'}
               onSelectPane={() => setWorkspace(prev => ({ ...prev, activePaneId: pane.id }))}

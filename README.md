@@ -26,15 +26,19 @@
 원화 차트는 응답 후 12초, 주식 차트는 30초 후 다시 조회합니다. 관심종목은 30초마다 조회합니다. Yahoo 시세는 지연될 수 있습니다. 한국 주식은 6자리 입력 시 .KS로 처리하므로 코스닥은 .KQ를 붙이세요.
 
 로컬에서는 `npm run dev` 또는 `npm run preview`가 API를 함께 제공합니다. GitHub Pages에서는 주식용 Worker가 필요합니다. 기존 Worker도 다시 배포하면 원화 요청을 중계해 업비트의 브라우저 호출 제한을 줄일 수 있습니다.
-미국 주식(`AAPL`, `NVDA`)과 한국 주식(`005930.KS`, `000660.KS`)의 실데이터를 불러오려면 브라우저 CORS 우회를 위해 포함된 무료 Cloudflare Worker를 배포하세요:
+### 사이트 운영자용 최초 연결
 
-```bash
-cd cloudflare-worker
-npx wrangler login
-npx wrangler deploy
+[Cloudflare에서 공개 차트의 Worker 배포](https://deploy.workers.cloudflare.com/?url=https://github.com/Redwisdom/pro-chart-terminal)
+
+Cloudflare에서 로그인 후 Worker를 배포합니다. Worker의 공개 주소 끝에 `/health`를 붙여 응답을 확인하세요.
+사이트를 빌드할 때 `VITE_MARKET_PROXY_URL`에 해당 공개 주소를 지정합니다. GitHub Pages 자동 빌드는 차트 프로젝트 루트의 `.env.production`에 다음 한 줄을 추가해 배포할 수 있습니다.
+
+```text
+VITE_MARKET_PROXY_URL=https://prochart-stock-proxy.<계정 하위 도메인>.workers.dev
 ```
 
-배포 후 출력되는 URL(예: `https://prochart-stock-proxy.<your-subdomain>.workers.dev`)을 웹 앱 우측 상단 **설정(⚙) → 프록시 URL**에 입력하고 **저장**하면 즉시 실데이터가 연동됩니다.
+이 값은 방문자에게 공개됩니다. 인증 토큰이나 비밀번호는 넣지 마세요.
+방문자는 별도 설정 없이 기본 서버를 사용합니다. 직접 지정한 서버가 있으면 해당 주소가 우선하며, 설정을 비워 저장하면 기본 서버를 사용합니다.
 
 ---
 
