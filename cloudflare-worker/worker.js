@@ -11,7 +11,7 @@ const ALLOWED_INTERVALS = new Set([
 ]);
 
 const ALLOWED_RANGES = new Set([
-  '1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'ytd', 'max',
+  '1d', '5d', '7d', '60d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'ytd', 'max',
 ]);
 
 function corsHeaders(origin) {
@@ -58,37 +58,18 @@ export default {
         });
       }
 
-      const upstream = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-        symbol
-      )}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}&includePrePost=false`;
+      const params = new URLSearchParams({interval, range, includePrePost:'false'});
+      const path = '/v8/finance/chart/' + encodeURIComponent(symbol) + '?' + params;
+      return forward(['https://query1.finance.yahoo.com' + path, 'https://query2.finance.yahoo.com' + path], headers, true);
+    }
 
-      try {
-        const resp = await fetch(upstream, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; ProChartTerminal/1.0)',
-            Accept: 'application/json',
-          },
-          cf: {
-            cacheTtl: interval.endsWith('m') ? 30 : 120,
-            cacheEverything: true,
-          },
-        });
-
-        const body = await resp.text();
-        return new Response(body, {
-          status: resp.status,
-          headers: {
-            ...headers,
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': `public, max-age=${interval.endsWith('m') ? 30 : 120}`,
-          },
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ error: 'Upstream fetch failed', detail: String(err) }), {
-          status: 502,
-          headers: { ...headers, 'Content-Type': 'application/json' },
-        });
-      }
+    const match = url.pathname.match(/^\/api\/(upbit|bithumb)\/(ticker|candles\/(?:minutes\/(?:1|5|15|30|60|240)|days|weeks|months))$/);
+    if (match) {
+      const [, venue, path] = match;
+      const markets = url.searchParams.get(path === 'ticker' ? 'markets' : 'market') || '';
+      if (!/^KRW-[A-Z0-9]{1,12}(,KRW-[A-Z0-9]{1,12}){0,99}$/.test(markets))
+        return new Response('Invalid market', {status:400, headers});
+      return forward(['https://api.' + venue + '.com/v1/' + path + url.search], headers, false);
     }
 
     return new Response(JSON.stringify({ error: 'Not found' }), {
@@ -97,3 +78,22 @@ export default {
     });
   },
 };
+
+async function forward(urls, headers, yahoo) {
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(3500),
+        headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', Accept: 'application/json' },
+        cf: { cacheEverything:true, cacheTtlByStatus: {'200-299': yahoo ? 15 : 5, '400-599': -1} },
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (yahoo ? !data?.chart?.result?.[0]?.timestamp?.length : !Array.isArray(data)) continue;
+      return Response.json(data, {headers: {...headers, 'Cache-Control':'no-store'}});
+    } catch {
+      // Try the other Yahoo host on timeouts or invalid JSON.
+    }
+  }
+  return Response.json({error:'Upstream unavailable'}, {status:502, headers:{...headers, 'Cache-Control':'no-store'}});
+}

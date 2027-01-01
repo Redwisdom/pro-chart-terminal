@@ -52,6 +52,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (res.ok) {
         const json = await res.json();
         const price = json?.chart?.result?.[0]?.meta?.regularMarketPrice;
+        if (!Number.isFinite(price)) throw new Error('Invalid price');
         setTestStatus(`연결 성공! (AAPL 현재가: $${price ?? 'OK'})`);
         onUpdateSettings({ proxyUrl: clean });
       } else {
@@ -132,7 +133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               미국/한국 주식 실데이터 프록시 (Cloudflare Workers URL)
             </label>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              가상화폐(Binance)는 별도 설정 없이 실시간 연동됩니다. 미국·한국 주식(Yahoo Finance) 실데이터를
+              업비트는 BTCKRW, 빗썸은 BITHUMB:BTCKRW로 검색하세요. GitHub Pages에서 미국·한국 주식 시세를
               불러오려면 저장소의 <code className={isDark ? 'text-slate-300' : 'text-slate-700'}>cloudflare-worker/</code>를 배포한 URL을 입력하세요.
             </p>
             <div className="flex flex-col sm:flex-row gap-2">

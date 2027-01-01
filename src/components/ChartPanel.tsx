@@ -53,6 +53,7 @@ import {
   fetchOlderMarketBars,
   getUnitLabel,
   resolveSymbolInfo,
+  type FetchBarsResult,
   subscribeBinanceKline,
 } from '../lib/marketData';
 
@@ -71,7 +72,7 @@ interface ChartPanelProps {
 
 interface HudState {
   bar: BarData | null;
-  source: 'binance' | 'proxy' | 'sim';
+  source: FetchBarsResult['source'];
   note?: string;
 }
 
@@ -142,8 +143,8 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
   const rawBarsRef = useRef<BarData[]>([]);
   const displayBarsRef = useRef<BarData[]>([]);
   const barMapRef = useRef<Map<number, BarData>>(new Map());
-  const sourceRef = useRef<'binance' | 'proxy' | 'sim'>('sim');
-  const fxRateRef = useRef<number>(1);
+  const sourceRef = useRef<FetchBarsResult['source']>('offline');
+  const generation = useRef(0);
   const hasInitialRangeRef = useRef(false);
   const loadingOlderRef = useRef(false);
   const hasMoreHistoryRef = useRef(true);
@@ -152,7 +153,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
   const [bars, setBars] = useState<BarData[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [hud, setHud] = useState<HudState>({ bar: null, source: 'sim' });
+  const [hud, setHud] = useState<HudState>({ bar: null, source: 'offline' });
   const [strategyBadges, setStrategyBadges] = useState<StrategyStatusBadge[]>([]);
   const [pendingPoint, setPendingPoint] = useState<DrawingPoint | null>(null);
   const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
@@ -361,6 +362,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     ) {
       return;
     }
+    const token = generation.current;
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     try {
@@ -370,8 +372,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         pane.timeframe,
         oldest,
         sourceRef.current,
-        fxRateRef.current
+        proxyUrl
       );
+      if (token !== generation.current) return;
       if (!older.length) {
         hasMoreHistoryRef.current = false;
       } else {
@@ -388,10 +391,11 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         }
       }
     } finally {
+      if (token !== generation.current) return;
       loadingOlderRef.current = false;
       setLoadingOlder(false);
     }
-  }, [symbolInfo, pane.timeframe]);
+  }, [symbolInfo, pane.timeframe, proxyUrl]);
 
   // 1. Fetch initial historical bars + subscribe Binance WS
   useEffect(() => {
@@ -404,17 +408,29 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     loadingOlderRef.current = false;
     pendingPrependShiftRef.current = 0;
 
-    fetchMarketBars(symbolInfo, pane.timeframe, proxyUrl).then(res => {
+    generation.current++;
+    setLoadingOlder(false);
+    rawBarsRef.current = [];
+    setBars([]);
+    setHud({bar:null, source:'offline'});
+    let timer: number;
+    const refresh = async () => {
+      const res = await fetchMarketBars(symbolInfo, pane.timeframe, proxyUrl);
       if (cancelled) return;
-      rawBarsRef.current = res.bars;
-      sourceRef.current = res.source;
-      fxRateRef.current = res.fxRate ?? 1;
-      if (res.source === 'proxy') {
-        hasMoreHistoryRef.current = false;
-      }
-      setBars(res.bars);
-      setHud({ bar: res.bars[res.bars.length - 1] ?? null, source: res.source, note: res.note });
       setLoading(false);
+      if (!res.bars.length) {
+        setHud(h => ({...h, source:'offline', note: h.bar ? '갱신 실패 · 마지막 수신 가격 표시 중' : res.note}));
+        timer = window.setTimeout(refresh, 15000);
+        return;
+      }
+      const prev = rawBarsRef.current;
+      const korean = res.source === 'upbit' || res.source === 'bithumb';
+      const next = korean ? [...prev.filter(b => b.time < res.bars[0].time), ...res.bars] : res.bars;
+      rawBarsRef.current = next;
+      sourceRef.current = res.source;
+      if (res.source === 'proxy') hasMoreHistoryRef.current = false;
+      setBars(next);
+      setHud({bar: next[next.length - 1], source: res.source, note: res.note});
 
       if (res.source === 'binance' && pane.timeframe !== '1Y') {
         unsubWs = subscribeBinanceKline(
@@ -436,15 +452,17 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
             rawBarsRef.current = next;
             setBars(next);
             setHud(h => ({ ...h, bar: liveBar }));
-          },
-          fxRateRef.current,
-          symbolInfo.decimals
+          }
         );
+      } else {
+        timer = window.setTimeout(refresh, korean ? 12000 : 30000);
       }
-    });
+    };
+    void refresh();
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       if (unsubWs) unsubWs();
     };
   }, [symbolInfo, pane.timeframe, proxyUrl]);
@@ -681,7 +699,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       chartRef.current = null;
       managedRef.current = null;
     };
-  }, [pane.symbol, pane.timeframe, pane.candleType, pane.indicators, theme, formatPrice, symbolInfo.decimals, syncSeriesData, triggerLoadOlder]);
+  }, [proxyUrl, pane.symbol, pane.timeframe, pane.candleType, pane.indicators, theme, formatPrice, symbolInfo.decimals, syncSeriesData, triggerLoadOlder]);
 
   // 3. In-place data update when bars change (live tick OR historical backfill)
   useEffect(() => {
@@ -1003,7 +1021,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
                 : 'bg-amber-500/20 text-amber-400'
             }`}
           >
-            {hud.source === 'binance' ? 'LIVE BINANCE' : hud.source === 'proxy' ? 'LIVE YAHOO' : 'SIM'}
+            {hud.source === 'binance' ? 'LIVE BINANCE' : hud.source === 'proxy' ? 'YAHOO' : hud.source.toUpperCase()}
           </span>
           <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-500/15 text-slate-400 font-mono">
             {bars.length.toLocaleString()}봉{loadingOlder ? ' (+로딩중)' : ''}

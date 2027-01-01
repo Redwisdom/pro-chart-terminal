@@ -72,7 +72,7 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
           type="text"
           value={input}
           onChange={e => setInput(e.target.value)}
-          placeholder="종목 추가 (예: AMZN, 005930)"
+          placeholder="BTCKRW / BITHUMB:BTCKRW / AAPL / 005930"
           className={`flex-1 min-w-0 px-2.5 py-1.5 rounded border text-xs focus:outline-none focus:border-blue-500 ${
             isDark
               ? 'bg-[#0b0e14] border-slate-700 text-slate-100 placeholder-slate-500'
@@ -168,10 +168,10 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
                 <div className="text-right tabular-nums">
                   <div className="font-mono font-semibold text-xs">
                     {item.currency}
-                    {(q?.price ?? item.basePrice).toLocaleString('en-US', {
+                    {q ? q.price.toLocaleString('en-US', {
                       minimumFractionDigits: item.decimals,
                       maximumFractionDigits: item.decimals,
-                    })}
+                    }) : '--'}
                   </div>
                   <div
                     className={`font-mono text-[11px] ${

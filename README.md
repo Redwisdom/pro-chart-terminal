@@ -1,6 +1,6 @@
 # ProChart Terminal
 
-트레이딩뷰(TradingView) 스타일의 멀티 마켓 전문 차트 웹 애플리케이션입니다. GitHub Pages로 무료 상시 호스팅할 수 있으며, 가상화폐(Binance 실시간)와 미국·한국 주식(Cloudflare Workers Yahoo Finance 프록시)을 모두 지원합니다.
+트레이딩뷰(TradingView) 스타일의 멀티 마켓 전문 차트 웹 애플리케이션입니다. GitHub Pages로 무료 상시 호스팅할 수 있으며, 가상화폐(Binance, 업비트, 빗썸)와 미국·한국 주식(Cloudflare Workers Yahoo Finance 프록시)을 모두 지원합니다.
 
 ## 주요 기능
 
@@ -22,7 +22,10 @@
 
 ## 미국·한국 주식 실데이터 연동 (무료 Cloudflare Workers 1분 배포)
 
-가상화폐(`BTCUSDT`, `ETHUSDT` 등)는 별도 설정 없이 Binance Public REST + WebSocket으로 즉시 실시간 연동됩니다.
+`BTCUSDT`는 Binance WebSocket, `BTCKRW` 또는 `KRW-BTC`는 업비트, `BITHUMB:BTCKRW`는 빗썸 시세입니다. 기존 원화 종목은 업비트로 연결됩니다.
+원화 차트는 응답 후 12초, 주식 차트는 30초 후 다시 조회합니다. 관심종목은 30초마다 조회합니다. Yahoo 시세는 지연될 수 있습니다. 한국 주식은 6자리 입력 시 .KS로 처리하므로 코스닥은 .KQ를 붙이세요.
+
+로컬에서는 `npm run dev` 또는 `npm run preview`가 API를 함께 제공합니다. GitHub Pages에서는 주식용 Worker가 필요합니다. 기존 Worker도 다시 배포하면 원화 요청을 중계해 업비트의 브라우저 호출 제한을 줄일 수 있습니다.
 미국 주식(`AAPL`, `NVDA`)과 한국 주식(`005930.KS`, `000660.KS`)의 실데이터를 불러오려면 브라우저 CORS 우회를 위해 포함된 무료 Cloudflare Worker를 배포하세요:
 
 ```bash

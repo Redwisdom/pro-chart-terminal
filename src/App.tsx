@@ -82,8 +82,14 @@ export default function App() {
   }, [workspace, isDark]);
 
   // Refresh watchlist quotes on mount & every 30s
+  const requestId = React.useRef(0);
   const refreshQuotes = useCallback(() => {
-    fetchWatchlistQuotes(workspace.watchlist, workspace.settings.proxyUrl).then(setQuotes);
+    const id = ++requestId.current;
+    fetchWatchlistQuotes(workspace.watchlist, workspace.settings.proxyUrl, partial => {
+      if (id === requestId.current) setQuotes(prev => ({...prev, ...partial}));
+    }).then(data => {
+      if (id === requestId.current) setQuotes(data);
+    });
   }, [workspace.watchlist, workspace.settings.proxyUrl]);
 
   useEffect(() => {
