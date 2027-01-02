@@ -211,7 +211,7 @@ export function computeS1Strategy(
 export type S2Preset = 'candidate_c' | 's2_only' | 'hyb_a' | 'hyb_b' | 'hyb_c' | 'view_only';
 
 export const S2_PRESET_LABELS: Record<S2Preset, string> = {
-  candidate_c: 'S2 후보 C (BTC·ETH 4H)',
+  candidate_c: 'S2 ATR C (BTC·ETH 4H)',
   s2_only: 'S2 단독: CRS ±50 + 0선 청산',
   hyb_a: '하이브리드 A: CRS>0 + SMMA/MA + 기울기',
   hyb_b: '하이브리드 B: CRS±50·EMA + SMMA/MA 청산',

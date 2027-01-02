@@ -213,7 +213,7 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: ind.color }} />
-                <span className="font-bold text-xs">{candidate ? 'S2 후보 C (365, 90)' : ind.name}</span>
+                <span className="font-bold text-xs">{candidate ? 'S2 ATR C (365, 90)' : ind.name}</span>
                 <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-500/20 text-slate-400">
                   {ind.overlay ? '오버랩' : '하단 패널'}
                 </span>

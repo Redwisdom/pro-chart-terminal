@@ -14,7 +14,7 @@ function run(symbol, prices, allow=true, gap=false) {
 }
 test('BTC trims once and keeps the remainder until a confirmed reversal',()=>{
   const r=run('BTCUSDT',[102,102,102]);
-  assert.deepEqual(r.signals.map(x=>x.label),['S2-C 매수','ATR 70%']);
+  assert.deepEqual(r.signals.map(x=>x.label),['S2 ATR C 매수','S2 ATR C 70% 청산']);
   assert.equal(r.status.detail,'30% 잔량');
   assert.equal(r.holdings[0].to,459);
   assert.ok(r.stop[456]>100);
@@ -23,12 +23,12 @@ test('BTC trims once and keeps the remainder until a confirmed reversal',()=>{
 });
 test('ETH fully exits and locks re-entry while raw direction persists',()=>{
   const r=run('ETHUSDT',[102,102,102,102]);
-  assert.deepEqual(r.signals.map(x=>x.label),['S2-C 매수','ATR 100%']);
+  assert.deepEqual(r.signals.map(x=>x.label),['S2 ATR C 매수','S2 ATR C 100% 청산']);
   assert.equal(r.status.pos,'FLAT');
   assert.equal(r.holdings[0].to,456);
 });
 test('short TP, immediate lock, long-only and missing futures',()=>{
-  assert.deepEqual(run('BTCUSDT',[99,80,99]).signals.map(x=>x.label),['S2-C 숏','숏 TP 10%']);
+  assert.deepEqual(run('BTCUSDT',[99,80,99]).signals.map(x=>x.label),['S2 ATR C 숏','S2 ATR C 숏 TP 10%']);
   assert.equal(run('BTCUSDT',[80,99]).signals.length,0);
   assert.equal(run('BTCUSDT',[99,80],false).signals.length,0);
   assert.equal(run('BTCUSDT',[102],true,true).signals.length,0);

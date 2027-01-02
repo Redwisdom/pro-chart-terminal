@@ -27,7 +27,7 @@ export async function loadFutures(symbol: string, first: number, end: number, si
 export function candidateC(bars: BarData[], symbol: string, allowShort: boolean, prices: Futures,
   message = ''): S2Result {
   const result: S2Result = {crs:[], signal:[], holdings:[], signals:[], status:null};
-  const wait = (detail: string): S2Result => ({...result, status:{tag:'S2-C',pos:'FLAT',detail}});
+  const wait = (detail: string): S2Result => ({...result, status:{tag:'S2 ATR C',pos:'FLAT',detail}});
   if (message) return wait(message);
   // The next spot candle confirms the preceding candle. Never substitute spot for futures.
   const closed = bars.slice(0,-1);
@@ -58,9 +58,9 @@ export function candidateC(bars: BarData[], symbol: string, allowShort: boolean,
       stop = null;
       sold = false;
     }
-    let exit = 'S2-C 청산';
+    let exit = 'S2 ATR C 청산';
     if (raw === -1 && !lock && closes[i] <= result.target[i]!) {
-      if (prior === -1) exit = '숏 TP 10%';
+      if (prior === -1) exit = 'S2 ATR C 숏 TP 10%';
       lock = -1;
     }
     if (prior === 1 && raw === 1 && !sold) {
@@ -72,8 +72,8 @@ export function candidateC(bars: BarData[], symbol: string, allowShort: boolean,
         result.stop[i] = stop;
         if (b.close <= stop) {
           sold = true;
-          if (btc) result.signals.push({time:b.time,kind:'exit',label:'ATR 70%',color:'#b45309'});
-          else { exit = 'ATR 100%'; lock = 1; }
+          if (btc) result.signals.push({time:b.time,kind:'exit',label:'S2 ATR C 70% 청산',color:'#b45309'});
+          else { exit = 'S2 ATR C 100% 청산'; lock = 1; }
         }
       }
     }
@@ -87,10 +87,10 @@ export function candidateC(bars: BarData[], symbol: string, allowShort: boolean,
     if (pos) {
       const kind = pos > 0 ? 'long' : 'short';
       result.holdings.push({from:i,to:bars.length,side:kind});
-      result.signals.push({time:b.time,kind,label:pos>0?'S2-C 매수':'S2-C 숏',color:pos>0?'#059669':'#dc2626'});
+      result.signals.push({time:b.time,kind,label:pos>0?'S2 ATR C 매수':'S2 ATR C 숏',color:pos>0?'#059669':'#dc2626'});
     }
   }
-  result.status = {tag:'S2-C',pos:pos>0?'LONG':pos<0?'SHORT':'FLAT',
+  result.status = {tag:'S2 ATR C',pos:pos>0?'LONG':pos<0?'SHORT':'FLAT',
     detail:signal.at(-1)==null?'워밍업 455봉':lock?'재진입 대기':sold?'30% 잔량':'4H 확정봉'};
   return result;
 }

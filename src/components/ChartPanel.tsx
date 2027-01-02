@@ -1118,7 +1118,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
                     : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
                 }`}
               >
-                {b.tag}: {b.tag === 'S2-C' && b.pos === 'FLAT' && !['4H 확정봉','재진입 대기'].includes(b.detail) ? b.detail : b.pos + ' (' + b.detail + ')'}
+                {b.tag}: {b.tag === 'S2 ATR C' && b.pos === 'FLAT' && !['4H 확정봉','재진입 대기'].includes(b.detail) ? b.detail : b.pos + ' (' + b.detail + ')'}
               </span>
             ))}
           </div>
