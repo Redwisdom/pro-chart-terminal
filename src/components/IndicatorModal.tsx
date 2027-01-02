@@ -181,7 +181,8 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
     const defaultPreset: string =
       ind.type === 'S1' ? 'atr_slope' : ind.type === 'CRS' ? 's2_only' : 'm2';
     const currentPreset = (ind.strategyPreset || defaultPreset) as S1Preset | S2Preset | S4Mode;
-    const desc =
+    const candidate = currentPreset === 'candidate_c';
+    const desc = candidate ? '바이낸스 BTCUSDT·ETHUSDT 일반 4시간 확정봉 · 선물 CRS(365,90) · 현물 ATR 청산 BTC 70%, ETH 100% · 숏 TP는 선물 MA50의 90%' :
       ind.type === 'S1'
         ? '메인 차트 오버랩 · SMMA(7) / MA(50) + ATR 횡보 밴드 + 롱/숏/청산 마커'
         : ind.type === 'CRS'
@@ -212,7 +213,7 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: ind.color }} />
-                <span className="font-bold text-xs">{ind.name}</span>
+                <span className="font-bold text-xs">{candidate ? 'S2 후보 C (365, 90)' : ind.name}</span>
                 <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-500/20 text-slate-400">
                   {ind.overlay ? '오버랩' : '하단 패널'}
                 </span>
@@ -251,7 +252,7 @@ export const IndicatorModal: React.FC<IndicatorModalProps> = ({
             {ind.allowShort ? '양방향 (롱/숏)' : '현물/롱 전용'}
           </button>
 
-          {ind.type === 'CRS' && (
+          {ind.type === 'CRS' && !candidate && (
             <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
               <label className="flex items-center gap-1">
                 봉수

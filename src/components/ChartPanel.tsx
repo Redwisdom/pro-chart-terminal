@@ -1,3 +1,4 @@
+import { candidateC, loadFutures, type Futures } from '../lib/candidateC';
 import { createCrsBackground } from '../lib/crsBackground';
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
@@ -99,6 +100,8 @@ interface ManagedSeries {
         signal: ISeriesApi<'Line'>;
       };
       crs?: {
+        stop?: ISeriesApi<'Line'>;
+        target?: ISeriesApi<'Line'>;
         background: ReturnType<typeof createCrsBackground>;
         main: ISeriesApi<'Line'>;
         signal: ISeriesApi<'Line'>;
@@ -187,6 +190,37 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
   );
 
   // Helper: sync all series data in-place WITHOUT recreating the chart or resetting zoom
+  const useC = pane.indicators.some(i => i.enabled && i.type === 'CRS' && i.strategyPreset === 'candidate_c');
+  const eligible = useC && pane.timeframe === '4h' && pane.candleType === 'candlestick'
+    && ['BTCUSDT','ETHUSDT'].includes(pane.symbol);
+  const futures = useRef<{symbol:string; prices:Futures; message:string}>({symbol:'', prices:new Map(), message:''});
+  const [revision, refreshC] = useState(0);
+  const first = bars[0]?.time, end = bars.at(-1)?.time;
+  useEffect(() => {
+    if (!eligible || !first || !end || hud.source !== 'binance') return;
+    const controller = new AbortController();
+    const symbol = pane.symbol;
+    if (futures.current.symbol !== symbol) futures.current = {symbol,prices:new Map(),message:''};
+    const state = futures.current;
+    let retry: number;
+    const run = async () => {
+      state.message = '선물 시세 수신 중';
+      try {
+        await loadFutures(symbol,first,end,controller.signal,state.prices);
+        if (controller.signal.aborted) return;
+        state.message = '';
+        if (rawBarsRef.current.some(b => b.time < end && !state.prices.has(b.time))) throw Error();
+      } catch {
+        if (controller.signal.aborted) return;
+        state.message = '선물 시세 누락 · 재시도 중';
+        retry = window.setTimeout(run,30000);
+      }
+      refreshC(n => n+1);
+    };
+    void run();
+    return () => { controller.abort(); clearTimeout(retry); };
+  }, [eligible,first,end,pane.symbol,hud.source]);
+
   const syncSeriesData = useCallback(
     (nextBars: BarData[], resetRange: boolean, prependShift = 0) => {
       const chart = chartRef.current;
@@ -296,13 +330,23 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
           entry.macd.macd.setData(toLineData(m.macd));
           entry.macd.signal.setData(toLineData(m.signal));
         } else if (ind.type === 'CRS' && entry.crs) {
-          const s2 = computeS2Strategy(
+          const preset = (ind.strategyPreset as S2Preset) || 's2_only';
+          const data = futures.current;
+          const s2 = preset === 'candidate_c'
+            ? candidateC(nextBars,pane.symbol,!!ind.allowShort,data.prices,
+              !eligible ? 'BTCUSDT·ETHUSDT 일반 4시간봉 전용'
+              : sourceRef.current !== 'binance' ? '바이낸스 현물 필요'
+              : data.symbol !== pane.symbol ? '선물 수신 중' : data.message)
+            : computeS2Strategy(
             nextBars,
-            (ind.strategyPreset as S2Preset) || 's2_only',
+            preset,
             ind.allowShort ?? false,
             ind.period ?? 365,
             ind.signal ?? 90
           );
+          entry.crs.stop?.setData((s2.stop ?? []).map((v,i) => v == null
+            ? {time:nextBars[i].time as UTCTimestamp} : {time:nextBars[i].time as UTCTimestamp,value:v}));
+          entry.crs.target?.setData(toLineData(s2.target ?? []));
           entry.crs.background.setHoldings(s2.holdings);
           entry.crs.main.setData(toLineData(s2.crs));
           entry.crs.signal.setData(toLineData(s2.signal));
@@ -356,7 +400,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
       }
       setRenderTick(t => t + 1);
     },
-    [pane.candleType]
+    [pane.candleType,eligible,pane.symbol]
   );
 
   // Load older historical bars when user scrolls/zooms near left edge
@@ -625,14 +669,15 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         const signal = chart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 1, priceLineVisible: false, title: 'Signal' }, pIdx);
         managed.subPanes.set(ind.id, { ind, macd: { hist, macd, signal } });
       } else if (ind.type === 'CRS') {
+        const candidate = ind.strategyPreset === 'candidate_c';
         const mainLine = chart.addSeries(
           LineSeries,
-          { color: ind.color, lineWidth: 2, title: `CRS(${ind.period ?? 365})` },
+          { color: ind.color, lineWidth: 2, title: `CRS(${candidate ? 365 : ind.period ?? 365})` },
           pIdx
         );
         const sigLine = chart.addSeries(
           LineSeries,
-          { color: '#f59e0b', lineWidth: 1, priceLineVisible: false, title: `EMA(${ind.signal ?? 90})` },
+          { color: '#f59e0b', lineWidth: 1, priceLineVisible: false, title: `EMA(${candidate ? 90 : ind.signal ?? 90})` },
           pIdx
         );
         mainLine.createPriceLine({ price: 50, color: 'rgba(16,185,129,0.65)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '+50' });
@@ -642,7 +687,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
         mainLine.createPriceLine({ price: -50, color: 'rgba(239,68,68,0.65)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '-50' });
         const background = createCrsBackground(chart.timeScale(), isDark);
         mainSeries.attachPrimitive(background);
-        managed.subPanes.set(ind.id, { ind, crs: { main: mainLine, signal: sigLine, background } });
+        const stop = candidate ? chart.addSeries(LineSeries, {color:'#e69128',lineWidth:2,priceLineVisible:false,lastValueVisible:false},0) : undefined;
+        const target = candidate ? chart.addSeries(LineSeries, {color:'#9575cd',lineWidth:1,priceLineVisible:false,lastValueVisible:false},0) : undefined;
+        managed.subPanes.set(ind.id, { ind, crs: { stop, target, main: mainLine, signal: sigLine, background } });
       } else if (ind.type === 'S4') {
         const k1 = chart.addSeries(LineSeries, { color: '#2563eb', lineWidth: 1, priceLineVisible: false, title: 'K1(676)' }, pIdx);
         const d1 = chart.addSeries(LineSeries, { color: '#22c55e', lineWidth: 2, priceLineVisible: false, title: 'D1(156)' }, pIdx);
@@ -733,7 +780,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
     if (s4Stock || (s4Enabled && bars.length < 1300) || (left != null && left < 25)) {
       triggerLoadOlder();
     }
-  }, [bars, s4Enabled, s4Stock, pane.indicators, syncSeriesData, triggerLoadOlder]);
+  }, [revision, bars, s4Enabled, s4Stock, pane.indicators, syncSeriesData, triggerLoadOlder]);
 
   // 4. Drawing overlay pointer handlers
   const coordsToPoint = (e: React.MouseEvent<SVGSVGElement>): DrawingPoint | null => {
@@ -1071,7 +1118,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({
                     : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
                 }`}
               >
-                {b.tag}: {b.pos} ({b.detail})
+                {b.tag}: {b.tag === 'S2-C' && b.pos === 'FLAT' && !['4H 확정봉','재진입 대기'].includes(b.detail) ? b.detail : b.pos + ' (' + b.detail + ')'}
               </span>
             ))}
           </div>

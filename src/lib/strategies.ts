@@ -208,9 +208,10 @@ export function computeS1Strategy(
 // S2 / HYBRID: CRS(365, 90) + SMMA/MA Mix Strategy
 // Exact port of pinescript/hybrid_crs_smma_indicator.pine
 // =========================================================================
-export type S2Preset = 's2_only' | 'hyb_a' | 'hyb_b' | 'hyb_c' | 'view_only';
+export type S2Preset = 'candidate_c' | 's2_only' | 'hyb_a' | 'hyb_b' | 'hyb_c' | 'view_only';
 
 export const S2_PRESET_LABELS: Record<S2Preset, string> = {
+  candidate_c: 'S2 후보 C (BTC·ETH 4H)',
   s2_only: 'S2 단독: CRS ±50 + 0선 청산',
   hyb_a: '하이브리드 A: CRS>0 + SMMA/MA + 기울기',
   hyb_b: '하이브리드 B: CRS±50·EMA + SMMA/MA 청산',
@@ -225,6 +226,8 @@ export interface CrsHolding {
 }
 
 export interface S2Result {
+  stop?: (number | null)[];
+  target?: (number | null)[];
   holdings: CrsHolding[];
   crs: (number | null)[];
   signal: (number | null)[];
@@ -234,7 +237,7 @@ export interface S2Result {
 
 export function computeS2Strategy(
   bars: BarData[],
-  preset: S2Preset = 's2_only',
+  preset: Exclude<S2Preset, 'candidate_c'> = 's2_only',
   allowShort = false,
   crsLen = 365,
   crsAvgLen = 90
